@@ -1,0 +1,635 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>RecyclerView CRUD | DevCode Library</title><link rel="stylesheet" href="../style.css"></head><body><header><div class="wrap"><a class="brand" href="../index.html">DevCode Library</a></div></header><main class="wrap"><a class="back" href="../index.html">← All projects</a><h1>RecyclerView CRUD — Android Java</h1><div class="intro"><p>Two screens: add and edit user information and display users in a RecyclerView. Right swipe deletes, left swipe edits, and long press enables multiple selection.</p><p>Two storage versions: persistent SharedPreferences + Gson, or temporary static ArrayList.</p><nav><h2>Project files and steps</h2><ul><li><a href="#step-1">1. Create the Android project</a></li><li><a href="#step-2">2. Add Gradle dependencies</a></li><li><a href="#step-3">3. Register AddActivity</a></li><li><a href="#step-4">4. Main screen layout</a></li><li><a href="#step-5">5. User row layout</a></li><li><a href="#step-6">6. Add and edit screen layout</a></li><li><a href="#step-7">7. Model class</a></li><li><a href="#step-8">8. Storage version A — With SharedPreferences</a></li><li><a href="#step-9">9. RecyclerView adapter</a></li><li><a href="#step-10">10. MainActivity — List, swipe and selection</a></li><li><a href="#step-11">11. AddActivity — Image picker, validation, add and edit</a></li><li><a href="#step-12">12. Storage version B — Without SharedPreferences</a></li><li><a href="#step-13">13. Test the practical</a></li></ul></nav></div><section class="section" id="step-1"><h2>1. Create the Android project</h2><p>In Android Studio, select <strong>Empty Views Activity</strong>, choose Java, and use package <code>com.example.usercrud</code>. Minimum SDK 23 or newer is sufficient for this example. Keep the generated AppCompat and Activity dependencies.</p><p>Use the files below under <code>app/src/main/java/com/example/usercrud/</code> and <code>app/src/main/res/layout/</code>. Replace the generated activity and layout. If your package differs, update the package declarations.</p><p class="note">Use one storage version at a time. All other files are identical. In the memory-only version, data survives screen navigation but is lost when Android kills the process.</p></section><section class="section" id="step-2"><h2>2. Add Gradle dependencies</h2><p>Add these to the existing app module dependencies block. RecyclerView displays the list, and Gson converts the list to JSON for the persisted version. The memory-only version does not need Gson.</p><p>For a Kotlin DSL build file, use the same dependencies with parentheses, e.g. <code>implementation("androidx.recyclerview:recyclerview:1.3.2")</code>. Then sync Gradle.</p><div class="file">app/build.gradle (Groovy)</div><pre><code><span class="comment">// Inside the existing dependencies { } block:</span>
+implementation &#x27;androidx.recyclerview:recyclerview:<span class="num">1</span>.<span class="num">3</span>.<span class="num">2</span>&#x27;
+implementation &#x27;com.google.code.gson:gson:<span class="num">2</span>.<span class="num">11</span>.<span class="num">0</span>&#x27;</code></pre></section><section class="section" id="step-3"><h2>3. Register AddActivity</h2><p>Keep the generated MainActivity launcher entry and application settings. Add this element inside the existing application element. No broad storage permission is necessary: Android's document picker grants access to the selected photo.</p><div class="file">AndroidManifest.xml (inside application)</div><pre><code>&lt;activity
+    android:name=<span class="str">&quot;.AddActivity&quot;</span>
+    android:exported=<span class="str">&quot;false&quot;</span> /&gt;</code></pre></section><section class="section" id="step-4"><h2>4. Main screen layout</h2><p>The buttons open the add screen, select all rows, and delete selected rows. The weighted RecyclerView fills the remaining screen area. All IDs are connected in MainActivity.</p><div class="file">res/layout/activity_main.xml</div><pre><code>&lt;?xml version=<span class="str">&quot;1.0&quot;</span> encoding=<span class="str">&quot;utf-8&quot;</span>?&gt;
+&lt;LinearLayout xmlns:android=<span class="str">&quot;http://schemas.android.com/apk/res/android&quot;</span>
+    android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+    android:layout_height=<span class="str">&quot;match_parent&quot;</span>
+    android:orientation=<span class="str">&quot;vertical&quot;</span>
+    android:padding=<span class="str">&quot;12dp&quot;</span>&gt;
+
+    &lt;Button
+        android:id=<span class="str">&quot;@+id/btnAdd&quot;</span>
+        android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+        android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+        android:text=<span class="str">&quot;Add User&quot;</span> /&gt;
+
+    &lt;LinearLayout
+        android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+        android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+        android:orientation=<span class="str">&quot;horizontal&quot;</span>&gt;
+
+        &lt;Button
+            android:id=<span class="str">&quot;@+id/btnSelectAll&quot;</span>
+            android:layout_width=<span class="str">&quot;0dp&quot;</span>
+            android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+            android:layout_weight=<span class="str">&quot;1&quot;</span>
+            android:text=<span class="str">&quot;Select All&quot;</span> /&gt;
+
+        &lt;Button
+            android:id=<span class="str">&quot;@+id/btnDelete&quot;</span>
+            android:layout_width=<span class="str">&quot;0dp&quot;</span>
+            android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+            android:layout_weight=<span class="str">&quot;1&quot;</span>
+            android:text=<span class="str">&quot;Delete Selected&quot;</span> /&gt;
+    &lt;/LinearLayout&gt;
+
+    &lt;androidx.recyclerview.widget.RecyclerView
+        android:id=<span class="str">&quot;@+id/recyclerView&quot;</span>
+        android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+        android:layout_height=<span class="str">&quot;0dp&quot;</span>
+        android:layout_weight=<span class="str">&quot;1&quot;</span> /&gt;
+&lt;/LinearLayout&gt;</code></pre></section><section class="section" id="step-5"><h2>5. User row layout</h2><p>Each list row contains a picture, name, mobile number and other details. The adapter fills these views and changes the row background when selected.</p><div class="file">res/layout/item_user.xml</div><pre><code>&lt;?xml version=<span class="str">&quot;1.0&quot;</span> encoding=<span class="str">&quot;utf-8&quot;</span>?&gt;
+&lt;LinearLayout xmlns:android=<span class="str">&quot;http://schemas.android.com/apk/res/android&quot;</span>
+    android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+    android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+    android:orientation=<span class="str">&quot;horizontal&quot;</span>
+    android:gravity=<span class="str">&quot;center_vertical&quot;</span>
+    android:padding=<span class="str">&quot;12dp&quot;</span>&gt;
+
+    &lt;ImageView
+        android:id=<span class="str">&quot;@+id/imgUser&quot;</span>
+        android:layout_width=<span class="str">&quot;72dp&quot;</span>
+        android:layout_height=<span class="str">&quot;72dp&quot;</span>
+        android:scaleType=<span class="str">&quot;centerCrop&quot;</span>
+        android:contentDescription=<span class="str">&quot;User photo&quot;</span> /&gt;
+
+    &lt;LinearLayout
+        android:layout_width=<span class="str">&quot;0dp&quot;</span>
+        android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+        android:layout_weight=<span class="str">&quot;1&quot;</span>
+        android:layout_marginStart=<span class="str">&quot;12dp&quot;</span>
+        android:orientation=<span class="str">&quot;vertical&quot;</span>&gt;
+
+        &lt;TextView
+            android:id=<span class="str">&quot;@+id/txtName&quot;</span>
+            android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+            android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+            android:textSize=<span class="str">&quot;18sp&quot;</span>
+            android:textStyle=<span class="str">&quot;bold&quot;</span> /&gt;
+
+        &lt;TextView
+            android:id=<span class="str">&quot;@+id/txtMobile&quot;</span>
+            android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+            android:layout_height=<span class="str">&quot;wrap_content&quot;</span> /&gt;
+
+        &lt;TextView
+            android:id=<span class="str">&quot;@+id/txtDetails&quot;</span>
+            android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+            android:layout_height=<span class="str">&quot;wrap_content&quot;</span> /&gt;
+    &lt;/LinearLayout&gt;
+&lt;/LinearLayout&gt;</code></pre></section><section class="section" id="step-6"><h2>6. Add and edit screen layout</h2><p>Use a ScrollView so the form can scroll on smaller phones. The same screen is reused for both adding and editing. The radio group allows one gender selection.</p><div class="file">res/layout/activity_add.xml</div><pre><code>&lt;?xml version=<span class="str">&quot;1.0&quot;</span> encoding=<span class="str">&quot;utf-8&quot;</span>?&gt;
+&lt;ScrollView xmlns:android=<span class="str">&quot;http://schemas.android.com/apk/res/android&quot;</span>
+    android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+    android:layout_height=<span class="str">&quot;match_parent&quot;</span>
+    android:fillViewport=<span class="str">&quot;true&quot;</span>&gt;
+
+    &lt;LinearLayout
+        android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+        android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+        android:orientation=<span class="str">&quot;vertical&quot;</span>
+        android:padding=<span class="str">&quot;20dp&quot;</span>&gt;
+
+        &lt;ImageView
+            android:id=<span class="str">&quot;@+id/imgPhoto&quot;</span>
+            android:layout_width=<span class="str">&quot;120dp&quot;</span>
+            android:layout_height=<span class="str">&quot;120dp&quot;</span>
+            android:layout_gravity=<span class="str">&quot;center_horizontal&quot;</span>
+            android:scaleType=<span class="str">&quot;centerCrop&quot;</span>
+            android:src=<span class="str">&quot;@android:drawable/ic_menu_gallery&quot;</span>
+            android:contentDescription=<span class="str">&quot;Selected photo&quot;</span> /&gt;
+
+        &lt;Button
+            android:id=<span class="str">&quot;@+id/btnPhoto&quot;</span>
+            android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+            android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+            android:text=<span class="str">&quot;Choose Photo&quot;</span> /&gt;
+
+        &lt;EditText
+            android:id=<span class="str">&quot;@+id/etName&quot;</span>
+            android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+            android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+            android:hint=<span class="str">&quot;Name&quot;</span>
+            android:inputType=<span class="str">&quot;textPersonName&quot;</span> /&gt;
+
+        &lt;EditText
+            android:id=<span class="str">&quot;@+id/etEmail&quot;</span>
+            android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+            android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+            android:hint=<span class="str">&quot;Email&quot;</span>
+            android:inputType=<span class="str">&quot;textEmailAddress&quot;</span> /&gt;
+
+        &lt;EditText
+            android:id=<span class="str">&quot;@+id/etMobile&quot;</span>
+            android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+            android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+            android:hint=<span class="str">&quot;Mobile number&quot;</span>
+            android:inputType=<span class="str">&quot;phone&quot;</span>
+            android:maxLength=<span class="str">&quot;10&quot;</span> /&gt;
+
+        &lt;EditText
+            android:id=<span class="str">&quot;@+id/etAddress&quot;</span>
+            android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+            android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+            android:hint=<span class="str">&quot;Address&quot;</span>
+            android:inputType=<span class="str">&quot;textMultiLine&quot;</span> /&gt;
+
+        &lt;RadioGroup
+            android:id=<span class="str">&quot;@+id/rgGender&quot;</span>
+            android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+            android:layout_height=<span class="str">&quot;wrap_content&quot;</span>&gt;
+
+            &lt;RadioButton
+                android:id=<span class="str">&quot;@+id/rbMale&quot;</span>
+                android:layout_width=<span class="str">&quot;wrap_content&quot;</span>
+                android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+                android:text=<span class="str">&quot;Male&quot;</span> /&gt;
+
+            &lt;RadioButton
+                android:id=<span class="str">&quot;@+id/rbFemale&quot;</span>
+                android:layout_width=<span class="str">&quot;wrap_content&quot;</span>
+                android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+                android:text=<span class="str">&quot;Female&quot;</span> /&gt;
+
+            &lt;RadioButton
+                android:id=<span class="str">&quot;@+id/rbOther&quot;</span>
+                android:layout_width=<span class="str">&quot;wrap_content&quot;</span>
+                android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+                android:text=<span class="str">&quot;Other&quot;</span> /&gt;
+        &lt;/RadioGroup&gt;
+
+        &lt;Button
+            android:id=<span class="str">&quot;@+id/btnDone&quot;</span>
+            android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+            android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+            android:text=<span class="str">&quot;Done&quot;</span> /&gt;
+    &lt;/LinearLayout&gt;
+&lt;/ScrollView&gt;</code></pre></section><section class="section" id="step-7"><h2>7. Model class</h2><p>One UserModel object stores one user's form values. The photo is stored as a URI string, not as a bitmap. The constructor fills every field.</p><div class="file">UserModel.java</div><pre><code><span class="kw">package</span> com.example.usercrud;
+
+<span class="kw">public</span> <span class="kw">class</span> UserModel {
+    String name;       <span class="comment">// User&#x27;s name.</span>
+    String email;      <span class="comment">// User&#x27;s email.</span>
+    String mobile;     <span class="comment">// Mobile is text so leading zeroes are preserved.</span>
+    String address;    <span class="comment">// User&#x27;s address.</span>
+    String gender;     <span class="comment">// Selected radio button.</span>
+    String imageUri;   <span class="comment">// URI of selected image.</span>
+
+    <span class="kw">public</span> UserModel(String name, String email, String mobile,
+                     String address, String gender, String imageUri) {
+        <span class="kw">this</span>.name = name;
+        <span class="kw">this</span>.email = email;
+        <span class="kw">this</span>.mobile = mobile;
+        <span class="kw">this</span>.address = address;
+        <span class="kw">this</span>.gender = gender;
+        <span class="kw">this</span>.imageUri = imageUri;
+    }
+}</code></pre></section><section class="section" id="step-8"><h2>8. Storage version A — With SharedPreferences</h2><p>Use this version if you want users to remain saved after closing and reopening the app. A common class handles both reading and writing. Gson serializes the complete ArrayList into a JSON string, and deserializes it when needed.</p><div class="file">SharedPrefManager.java</div><pre><code><span class="kw">package</span> com.example.usercrud;
+
+<span class="kw">import</span> android.content.Context;
+<span class="kw">import</span> android.content.SharedPreferences;
+<span class="kw">import</span> com.google.gson.Gson;
+<span class="kw">import</span> com.google.gson.reflect.TypeToken;
+<span class="kw">import</span> java.lang.reflect.Type;
+<span class="kw">import</span> java.util.ArrayList;
+
+<span class="kw">public</span> <span class="kw">class</span> SharedPrefManager {
+
+    <span class="kw">private</span> <span class="kw">final</span> SharedPreferences preferences;
+    <span class="kw">private</span> <span class="kw">final</span> Gson gson = <span class="kw">new</span> Gson();
+
+    <span class="kw">public</span> SharedPrefManager(Context context) {
+        <span class="comment">// Open or create the private preferences file.</span>
+        preferences = context.getSharedPreferences(
+                <span class="str">&quot;user_preferences&quot;</span>, Context.MODE_PRIVATE);
+    }
+
+    <span class="kw">public</span> <span class="kw">void</span> saveList(ArrayList&lt;UserModel&gt; list) {
+        <span class="comment">// Convert the Java list into a JSON string.</span>
+        String json = gson.toJson(list);
+        <span class="comment">// Save it using the same key every time.</span>
+        preferences.edit().putString(<span class="str">&quot;users&quot;</span>, json).apply();
+    }
+
+    <span class="kw">public</span> ArrayList&lt;UserModel&gt; getList() {
+        <span class="comment">// Read the saved string; use an empty list if none exists.</span>
+        String json = preferences.getString(<span class="str">&quot;users&quot;</span>, <span class="str">&quot;[]&quot;</span>);
+        <span class="comment">// Tell Gson the exact type of the objects in the list.</span>
+        Type type = <span class="kw">new</span> TypeToken&lt;ArrayList&lt;UserModel&gt;&gt;() {}.getType();
+        <span class="comment">// Convert the JSON string back into Java objects.</span>
+        ArrayList&lt;UserModel&gt; list = gson.fromJson(json, type);
+        <span class="kw">return</span> list != <span class="kw">null</span> ? list : <span class="kw">new</span> ArrayList&lt;&gt;();
+    }
+}</code></pre></section><section class="section" id="step-9"><h2>9. RecyclerView adapter</h2><p>The ViewHolder holds references to each row's views. onBindViewHolder sets the current user's information, loads their image, and restores selected/unselected colors for recycled rows. Long press starts selection; tap then toggles more rows. The current adapter position is used instead of an old captured position.</p><div class="file">UserAdapter.java</div><pre><code><span class="kw">package</span> com.example.usercrud;
+
+<span class="kw">import</span> android.graphics.Color;
+<span class="kw">import</span> android.net.Uri;
+<span class="kw">import</span> android.view.LayoutInflater;
+<span class="kw">import</span> android.view.View;
+<span class="kw">import</span> android.view.ViewGroup;
+<span class="kw">import</span> android.widget.ImageView;
+<span class="kw">import</span> android.widget.TextView;
+<span class="kw">import</span> androidx.annotation.NonNull;
+<span class="kw">import</span> androidx.recyclerview.widget.RecyclerView;
+<span class="kw">import</span> java.util.ArrayList;
+<span class="kw">import</span> java.util.HashSet;
+
+<span class="kw">public</span> <span class="kw">class</span> UserAdapter <span class="kw">extends</span> RecyclerView.Adapter&lt;UserAdapter.Holder&gt; {
+
+    <span class="comment">// Store the list and selected positions.</span>
+    <span class="kw">private</span> <span class="kw">final</span> ArrayList&lt;UserModel&gt; list;
+    <span class="kw">private</span> <span class="kw">final</span> HashSet&lt;Integer&gt; selected = <span class="kw">new</span> HashSet&lt;&gt;();
+
+    <span class="kw">public</span> UserAdapter(ArrayList&lt;UserModel&gt; list) {
+        <span class="kw">this</span>.list = list;
+    }
+
+    @NonNull
+    @Override
+    <span class="kw">public</span> Holder onCreateViewHolder(@NonNull ViewGroup parent, <span class="kw">int</span> viewType) {
+        <span class="comment">// Inflate one item layout whenever a new row is needed.</span>
+        View view = LayoutInflater.from(parent.getContext())
+                .inflate(R.layout.item_user, parent, <span class="kw">false</span>);
+        <span class="kw">return</span> <span class="kw">new</span> Holder(view);
+    }
+
+    @Override
+    <span class="kw">public</span> <span class="kw">void</span> onBindViewHolder(@NonNull Holder holder, <span class="kw">int</span> position) {
+        UserModel user = list.get(position);
+        <span class="comment">// Set the contents for the current row.</span>
+        holder.name.setText(user.name);
+        holder.mobile.setText(user.mobile);
+        holder.details.setText(user.email + <span class="str">&quot;\n&quot;</span> + user.address
+                + <span class="str">&quot;\n&quot;</span> + user.gender);
+
+        <span class="comment">// Clear any picture left over from a recycled row.</span>
+        holder.image.setImageDrawable(<span class="kw">null</span>);
+        <span class="kw">try</span> {
+            holder.image.setImageURI(Uri.parse(user.imageUri));
+        } <span class="kw">catch</span> (Exception e) {
+            <span class="comment">// A deleted or inaccessible document should not crash the app.</span>
+            holder.image.setImageResource(android.R.drawable.ic_menu_gallery);
+        }
+        <span class="kw">if</span> (holder.image.getDrawable() == <span class="kw">null</span>) {
+            holder.image.setImageResource(android.R.drawable.ic_menu_gallery);
+        }
+
+        <span class="comment">// Restore the selection color for each bound position.</span>
+        holder.itemView.setBackgroundColor(selected.contains(position)
+                ? Color.parseColor(<span class="str">&quot;#CFE4FF&quot;</span>) : Color.TRANSPARENT);
+
+        holder.itemView.setOnLongClickListener(v -&gt; {
+            <span class="kw">int</span> p = holder.getBindingAdapterPosition();
+            <span class="kw">if</span> (p != RecyclerView.NO_POSITION) toggle(p);
+            <span class="kw">return</span> <span class="kw">true</span>; <span class="comment">// The long click is handled.</span>
+        });
+
+        holder.itemView.setOnClickListener(v -&gt; {
+            <span class="kw">int</span> p = holder.getBindingAdapterPosition();
+            <span class="comment">// Short taps only toggle once selection mode has started.</span>
+            <span class="kw">if</span> (!selected.isEmpty() &amp;&amp; p != RecyclerView.NO_POSITION) toggle(p);
+        });
+    }
+
+    <span class="kw">private</span> <span class="kw">void</span> toggle(<span class="kw">int</span> position) {
+        <span class="kw">if</span> (selected.contains(position)) selected.remove(position);
+        <span class="kw">else</span> selected.add(position);
+        notifyItemChanged(position);
+    }
+
+    <span class="kw">public</span> <span class="kw">boolean</span> hasSelection() {
+        <span class="kw">return</span> !selected.isEmpty();
+    }
+
+    <span class="kw">public</span> <span class="kw">void</span> selectAll() {
+        selected.clear();
+        <span class="kw">for</span> (<span class="kw">int</span> i = <span class="num">0</span>; i &lt; list.size(); i++) selected.add(i);
+        notifyDataSetChanged();
+    }
+
+    <span class="kw">public</span> <span class="kw">void</span> clearSelection() {
+        selected.clear();
+        notifyDataSetChanged();
+    }
+
+    <span class="kw">public</span> <span class="kw">void</span> deleteSelected() {
+        <span class="comment">// Remove from the end so earlier positions stay correct.</span>
+        <span class="kw">for</span> (<span class="kw">int</span> i = list.size() - <span class="num">1</span>; i &gt;= <span class="num">0</span>; i--) {
+            <span class="kw">if</span> (selected.contains(i)) list.remove(i);
+        }
+        selected.clear();
+        notifyDataSetChanged();
+    }
+
+    @Override
+    <span class="kw">public</span> <span class="kw">int</span> getItemCount() {
+        <span class="kw">return</span> list.size();
+    }
+
+    <span class="kw">static</span> <span class="kw">class</span> Holder <span class="kw">extends</span> RecyclerView.ViewHolder {
+        ImageView image;
+        TextView name, mobile, details;
+
+        Holder(@NonNull View itemView) {
+            <span class="kw">super</span>(itemView);
+            image = itemView.findViewById(R.id.imgUser);
+            name = itemView.findViewById(R.id.txtName);
+            mobile = itemView.findViewById(R.id.txtMobile);
+            details = itemView.findViewById(R.id.txtDetails);
+        }
+    }
+}</code></pre></section><section class="section" id="step-10"><h2>10. MainActivity — List, swipe and selection</h2><p>onCreate creates the adapter and attaches ItemTouchHelper. onResume reloads the saved users whenever the screen becomes visible again. Right swipe deletes; left swipe opens the add screen with the row position. Swiping is disabled while selecting multiple users to prevent selection index errors.</p><div class="file">MainActivity.java</div><pre><code><span class="kw">package</span> com.example.usercrud;
+
+<span class="kw">import</span> android.content.Intent;
+<span class="kw">import</span> android.os.Bundle;
+<span class="kw">import</span> android.widget.Button;
+<span class="kw">import</span> android.widget.Toast;
+<span class="kw">import</span> androidx.annotation.NonNull;
+<span class="kw">import</span> androidx.appcompat.app.AppCompatActivity;
+<span class="kw">import</span> androidx.recyclerview.widget.ItemTouchHelper;
+<span class="kw">import</span> androidx.recyclerview.widget.LinearLayoutManager;
+<span class="kw">import</span> androidx.recyclerview.widget.RecyclerView;
+<span class="kw">import</span> java.util.ArrayList;
+
+<span class="kw">public</span> <span class="kw">class</span> MainActivity <span class="kw">extends</span> AppCompatActivity {
+
+    <span class="kw">private</span> <span class="kw">final</span> ArrayList&lt;UserModel&gt; list = <span class="kw">new</span> ArrayList&lt;&gt;();
+    <span class="kw">private</span> SharedPrefManager manager;
+    <span class="kw">private</span> UserAdapter adapter;
+
+    @Override
+    <span class="kw">protected</span> <span class="kw">void</span> onCreate(Bundle savedInstanceState) {
+        <span class="kw">super</span>.onCreate(savedInstanceState);
+        setContentView(R.layout.activity_main);
+
+        manager = <span class="kw">new</span> SharedPrefManager(<span class="kw">this</span>);
+        RecyclerView recyclerView = findViewById(R.id.recyclerView);
+        Button btnAdd = findViewById(R.id.btnAdd);
+        Button btnSelectAll = findViewById(R.id.btnSelectAll);
+        Button btnDelete = findViewById(R.id.btnDelete);
+
+        recyclerView.setLayoutManager(<span class="kw">new</span> LinearLayoutManager(<span class="kw">this</span>));
+        adapter = <span class="kw">new</span> UserAdapter(list);
+        recyclerView.setAdapter(adapter);
+
+        btnAdd.setOnClickListener(v -&gt; {
+            <span class="comment">// No position extra means add a new user.</span>
+            startActivity(<span class="kw">new</span> Intent(<span class="kw">this</span>, AddActivity.<span class="kw">class</span>));
+        });
+        btnSelectAll.setOnClickListener(v -&gt; adapter.selectAll());
+        btnDelete.setOnClickListener(v -&gt; {
+            <span class="kw">if</span> (!adapter.hasSelection()) {
+                Toast.makeText(<span class="kw">this</span>, <span class="str">&quot;Select users first&quot;</span>, Toast.LENGTH_SHORT).show();
+                <span class="kw">return</span>;
+            }
+            adapter.deleteSelected();
+            manager.saveList(list);
+        });
+
+        ItemTouchHelper helper = <span class="kw">new</span> ItemTouchHelper(
+                <span class="kw">new</span> ItemTouchHelper.SimpleCallback(<span class="num">0</span>,
+                        ItemTouchHelper.LEFT | ItemTouchHelper.RIGHT) {
+
+                    @Override
+                    <span class="kw">public</span> <span class="kw">int</span> getSwipeDirs(@NonNull RecyclerView rv,
+                            @NonNull RecyclerView.ViewHolder vh) {
+                        <span class="kw">return</span> adapter.hasSelection() ? <span class="num">0</span> : <span class="kw">super</span>.getSwipeDirs(rv, vh);
+                    }
+
+                    @Override
+                    <span class="kw">public</span> <span class="kw">boolean</span> onMove(@NonNull RecyclerView rv,
+                            @NonNull RecyclerView.ViewHolder source,
+                            @NonNull RecyclerView.ViewHolder target) {
+                        <span class="kw">return</span> <span class="kw">false</span>; <span class="comment">// Drag and reorder is not needed.</span>
+                    }
+
+                    @Override
+                    <span class="kw">public</span> <span class="kw">void</span> onSwiped(@NonNull RecyclerView.ViewHolder vh,
+                                         <span class="kw">int</span> direction) {
+                        <span class="kw">int</span> position = vh.getBindingAdapterPosition();
+                        <span class="kw">if</span> (position == RecyclerView.NO_POSITION) <span class="kw">return</span>;
+
+                        <span class="kw">if</span> (direction == ItemTouchHelper.RIGHT) {
+                            <span class="comment">// Right swipe removes and saves immediately.</span>
+                            list.remove(position);
+                            manager.saveList(list);
+                            adapter.notifyItemRemoved(position);
+                        } <span class="kw">else</span> {
+                            <span class="comment">// Left swipe restores the row and opens edit.</span>
+                            adapter.notifyItemChanged(position);
+                            Intent intent = <span class="kw">new</span> Intent(MainActivity.<span class="kw">this</span>,
+                                    AddActivity.<span class="kw">class</span>);
+                            intent.putExtra(<span class="str">&quot;position&quot;</span>, position);
+                            startActivity(intent);
+                        }
+                    }
+                });
+        helper.attachToRecyclerView(recyclerView);
+    }
+
+    @Override
+    <span class="kw">protected</span> <span class="kw">void</span> onResume() {
+        <span class="kw">super</span>.onResume();
+        <span class="comment">// Keep the same ArrayList object that the adapter received.</span>
+        list.clear();
+        list.addAll(manager.getList());
+        adapter.clearSelection();
+    }
+}</code></pre></section><section class="section" id="step-11"><h2>11. AddActivity — Image picker, validation, add and edit</h2><p>Register an Android document picker before the screen becomes active. It returns a content URI; persist read permission so the photo remains readable after a restart. For edit mode, the saved list position is passed through the Intent. All input is checked before saving. Calling finish() returns to MainActivity, whose onResume reloads the list.</p><div class="file">AddActivity.java</div><pre><code><span class="kw">package</span> com.example.usercrud;
+
+<span class="kw">import</span> android.content.Intent;
+<span class="kw">import</span> android.net.Uri;
+<span class="kw">import</span> android.os.Bundle;
+<span class="kw">import</span> android.util.Patterns;
+<span class="kw">import</span> android.widget.EditText;
+<span class="kw">import</span> android.widget.ImageView;
+<span class="kw">import</span> android.widget.RadioButton;
+<span class="kw">import</span> android.widget.RadioGroup;
+<span class="kw">import</span> android.widget.Toast;
+<span class="kw">import</span> androidx.activity.result.ActivityResultLauncher;
+<span class="kw">import</span> androidx.activity.result.contract.ActivityResultContracts;
+<span class="kw">import</span> androidx.appcompat.app.AppCompatActivity;
+<span class="kw">import</span> java.util.ArrayList;
+
+<span class="kw">public</span> <span class="kw">class</span> AddActivity <span class="kw">extends</span> AppCompatActivity {
+
+    <span class="kw">private</span> EditText etName, etEmail, etMobile, etAddress;
+    <span class="kw">private</span> ImageView imgPhoto;
+    <span class="kw">private</span> RadioGroup rgGender;
+    <span class="kw">private</span> Uri selectedImageUri;
+    <span class="kw">private</span> SharedPrefManager manager;
+    <span class="kw">private</span> <span class="kw">int</span> position = -<span class="num">1</span>; <span class="comment">// -1 means add mode.</span>
+
+    <span class="comment">// OpenDocument lets the user choose a picture.</span>
+    <span class="kw">private</span> <span class="kw">final</span> ActivityResultLauncher&lt;String[]&gt; photoPicker =
+            registerForActivityResult(<span class="kw">new</span> ActivityResultContracts.OpenDocument(),
+                    uri -&gt; {
+                        <span class="kw">if</span> (uri != <span class="kw">null</span>) {
+                            <span class="comment">// Keep permission beyond the current Activity.</span>
+                            <span class="kw">try</span> {
+                                getContentResolver().takePersistableUriPermission(
+                                        uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                            } <span class="kw">catch</span> (SecurityException e) {
+                                showMessage(<span class="str">&quot;Please choose another photo&quot;</span>);
+                                <span class="kw">return</span>;
+                            }
+                            selectedImageUri = uri;
+                            showPhoto();
+                        }
+                    });
+
+    @Override
+    <span class="kw">protected</span> <span class="kw">void</span> onCreate(Bundle savedInstanceState) {
+        <span class="kw">super</span>.onCreate(savedInstanceState);
+        setContentView(R.layout.activity_add);
+
+        manager = <span class="kw">new</span> SharedPrefManager(<span class="kw">this</span>);
+        etName = findViewById(R.id.etName);
+        etEmail = findViewById(R.id.etEmail);
+        etMobile = findViewById(R.id.etMobile);
+        etAddress = findViewById(R.id.etAddress);
+        imgPhoto = findViewById(R.id.imgPhoto);
+        rgGender = findViewById(R.id.rgGender);
+
+        <span class="comment">// Get the position sent from MainActivity, if any.</span>
+        position = getIntent().getIntExtra(<span class="str">&quot;position&quot;</span>, -<span class="num">1</span>);
+
+        ArrayList&lt;UserModel&gt; list = manager.getList();
+        <span class="kw">if</span> (position &gt;= <span class="num">0</span>) {
+            <span class="kw">if</span> (position &gt;= list.size()) {
+                showMessage(<span class="str">&quot;User no longer exists&quot;</span>);
+                finish();
+                <span class="kw">return</span>;
+            }
+            UserModel user = list.get(position);
+            <span class="comment">// Fill old values in edit mode.</span>
+            etName.setText(user.name);
+            etEmail.setText(user.email);
+            etMobile.setText(user.mobile);
+            etAddress.setText(user.address);
+            selectedImageUri = Uri.parse(user.imageUri);
+            <span class="kw">if</span> (<span class="str">&quot;Male&quot;</span>.equals(user.gender)) rgGender.check(R.id.rbMale);
+            <span class="kw">else</span> <span class="kw">if</span> (<span class="str">&quot;Female&quot;</span>.equals(user.gender)) rgGender.check(R.id.rbFemale);
+            <span class="kw">else</span> rgGender.check(R.id.rbOther);
+            setTitle(<span class="str">&quot;Edit User&quot;</span>);
+        } <span class="kw">else</span> {
+            setTitle(<span class="str">&quot;Add User&quot;</span>);
+        }
+
+        <span class="comment">// Restore the selected photo after a configuration change.</span>
+        <span class="kw">if</span> (savedInstanceState != <span class="kw">null</span>) {
+            String image = savedInstanceState.getString(<span class="str">&quot;image&quot;</span>);
+            <span class="kw">if</span> (image != <span class="kw">null</span>) selectedImageUri = Uri.parse(image);
+        }
+        showPhoto();
+
+        findViewById(R.id.btnPhoto).setOnClickListener(v -&gt;
+                photoPicker.launch(<span class="kw">new</span> String[]{<span class="str">&quot;image/*&quot;</span>}));
+        findViewById(R.id.btnDone).setOnClickListener(v -&gt; saveUser());
+    }
+
+    <span class="kw">private</span> <span class="kw">void</span> showPhoto() {
+        <span class="kw">if</span> (selectedImageUri == <span class="kw">null</span>) <span class="kw">return</span>;
+        <span class="kw">try</span> {
+            imgPhoto.setImageURI(selectedImageUri);
+        } <span class="kw">catch</span> (Exception e) {
+            imgPhoto.setImageResource(android.R.drawable.ic_menu_gallery);
+        }
+    }
+
+    <span class="kw">private</span> <span class="kw">void</span> saveUser() {
+        <span class="comment">// Read text and remove extra spaces at both ends.</span>
+        String name = etName.getText().toString().trim();
+        String email = etEmail.getText().toString().trim();
+        String mobile = etMobile.getText().toString().trim();
+        String address = etAddress.getText().toString().trim();
+        <span class="kw">int</span> genderId = rgGender.getCheckedRadioButtonId();
+
+        <span class="comment">// Validate each field before writing anything.</span>
+        <span class="kw">if</span> (selectedImageUri == <span class="kw">null</span>) {
+            showMessage(<span class="str">&quot;Please choose a photo&quot;</span>);
+            <span class="kw">return</span>;
+        }
+        <span class="kw">if</span> (name.isEmpty()) {
+            etName.setError(<span class="str">&quot;Enter name&quot;</span>);
+            etName.requestFocus();
+            <span class="kw">return</span>;
+        }
+        <span class="kw">if</span> (!Patterns.EMAIL_ADDRESS.matcher(email).matches()) {
+            etEmail.setError(<span class="str">&quot;Enter valid email&quot;</span>);
+            etEmail.requestFocus();
+            <span class="kw">return</span>;
+        }
+        <span class="kw">if</span> (!mobile.matches(<span class="str">&quot;[0-9]{10}&quot;</span>)) {
+            etMobile.setError(<span class="str">&quot;Enter exactly 10 digits&quot;</span>);
+            etMobile.requestFocus();
+            <span class="kw">return</span>;
+        }
+        <span class="kw">if</span> (address.isEmpty()) {
+            etAddress.setError(<span class="str">&quot;Enter address&quot;</span>);
+            etAddress.requestFocus();
+            <span class="kw">return</span>;
+        }
+        <span class="kw">if</span> (genderId == -<span class="num">1</span>) {
+            showMessage(<span class="str">&quot;Please select gender&quot;</span>);
+            <span class="kw">return</span>;
+        }
+
+        RadioButton rb = findViewById(genderId);
+        String gender = rb.getText().toString();
+
+        UserModel user = <span class="kw">new</span> UserModel(name, email, mobile,
+                address, gender, selectedImageUri.toString());
+
+        <span class="comment">// Read the latest list before updating it.</span>
+        ArrayList&lt;UserModel&gt; list = manager.getList();
+        <span class="kw">if</span> (position == -<span class="num">1</span>) {
+            list.add(user); <span class="comment">// Insert a new item.</span>
+        } <span class="kw">else</span> {
+            <span class="kw">if</span> (position &gt;= list.size()) {
+                showMessage(<span class="str">&quot;User no longer exists&quot;</span>);
+                <span class="kw">return</span>;
+            }
+            list.set(position, user); <span class="comment">// Replace the existing item.</span>
+        }
+        manager.saveList(list);
+        showMessage(<span class="str">&quot;User saved&quot;</span>);
+        finish(); <span class="comment">// Go back to the main screen.</span>
+    }
+
+    @Override
+    <span class="kw">protected</span> <span class="kw">void</span> onSaveInstanceState(Bundle outState) {
+        <span class="kw">super</span>.onSaveInstanceState(outState);
+        <span class="kw">if</span> (selectedImageUri != <span class="kw">null</span>) {
+            outState.putString(<span class="str">&quot;image&quot;</span>, selectedImageUri.toString());
+        }
+    }
+
+    <span class="kw">private</span> <span class="kw">void</span> showMessage(String message) {
+        Toast.makeText(<span class="kw">this</span>, message, Toast.LENGTH_SHORT).show();
+    }
+}</code></pre></section><section class="section" id="step-12"><h2>12. Storage version B — Without SharedPreferences</h2><p>To use the same app without storing data permanently, replace only SharedPrefManager.java with the following class. Remove the Gson dependency if you want. The static ArrayList belongs to the application process, so it is shared by both activities. Returning and saving a copy avoids accidentally clearing the stored list.</p><div class="file">SharedPrefManager.java (alternative — memory only)</div><pre><code><span class="kw">package</span> com.example.usercrud;
+
+<span class="kw">import</span> android.content.Context;
+<span class="kw">import</span> java.util.ArrayList;
+
+<span class="comment">// Class name is kept the same so no other code needs changing.</span>
+<span class="kw">public</span> <span class="kw">class</span> SharedPrefManager {
+
+    <span class="comment">// Static memory is shared between MainActivity and AddActivity.</span>
+    <span class="kw">private</span> <span class="kw">static</span> <span class="kw">final</span> ArrayList&lt;UserModel&gt; data = <span class="kw">new</span> ArrayList&lt;&gt;();
+
+    <span class="kw">public</span> SharedPrefManager(Context context) {
+        <span class="comment">// No preferences file is opened in this version.</span>
+    }
+
+    <span class="kw">public</span> <span class="kw">void</span> saveList(ArrayList&lt;UserModel&gt; list) {
+        data.clear();
+        data.addAll(list);
+    }
+
+    <span class="kw">public</span> ArrayList&lt;UserModel&gt; getList() {
+        <span class="comment">// Return a copy instead of exposing the stored list directly.</span>
+        <span class="kw">return</span> <span class="kw">new</span> ArrayList&lt;&gt;(data);
+    }
+}</code></pre></section><section class="section" id="step-13"><h2>13. Test the practical</h2><ol><li>Open MainActivity and tap Add User.</li><li>Try Done with missing fields; verify validation for photo, name, email, mobile, address and gender.</li><li>Choose a photo, enter valid data and tap Done. Verify that the row appears.</li><li>Add two more users. Swipe left on one row, update its name and verify that the same row changes rather than creating a duplicate.</li><li>Swipe right on a row and verify deletion.</li><li>Long-press one row, tap another, then Delete Selected. Verify only selected rows are removed.</li><li>Try Select All, then Delete Selected.</li><li>For version A, add a user, force-stop and restart the app. The user and available photo should still appear. For version B, the list should reset on process restart.</li></ol><p class="note">This is an interview-sized example, not a production database. Position-based editing assumes no concurrent list modifications. Stored image grants may become unavailable if the original document is deleted. Large pictures may need an image-loading library in production.</p></section><a class="back" href="../index.html">← All projects</a></main></body></html>
