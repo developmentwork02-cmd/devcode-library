@@ -1,0 +1,444 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>SearchBar &amp; Debouncing | DevCode Library</title><link rel="stylesheet" href="../style.css"></head><body><header><div class="wrap"><a class="brand" href="../index.html">DevCode Library</a></div></header><main class="wrap"><a class="back" href="../index.html">← All projects</a><h1>SearchBar — Debouncing &amp; Reusable List Filtering</h1><div class="intro"><p>Android Java · Search a RecyclerView list after a 500 ms debounce. Generic common SearchHelper, original/filtered lists, and commented examples for reuse with other models and API search.</p><nav><h2>Project files and steps</h2><ul><li><a href="#step-1">1. Create project and understand debounce</a></li><li><a href="#step-2">2. Gradle dependency</a></li><li><a href="#step-3">3. UserModel.java</a></li><li><a href="#step-4">4. SearchHelper.java — reusable debounce and filter</a></li><li><a href="#step-5">5. Main screen XML</a></li><li><a href="#step-6">6. RecyclerView item XML</a></li><li><a href="#step-7">7. UserAdapter.java — replace visible list</a></li><li><a href="#step-8">8. MainActivity.java — SearchBar and debounce</a></li><li><a href="#step-9">9. Reuse with other lists — commented examples</a></li><li><a href="#step-10">10. Optional Retrofit server search with debounce</a></li><li><a href="#step-11">11. Manual tests and interview questions</a></li></ul></nav></div><section class="section" id="step-1"><h2>1. Create project and understand debounce</h2><p>Android Studio: Empty Views Activity, Java, package <code>com.example.myapp</code>. Use the same package for all Java classes and put layouts under res/layout. This example searches a local list; no API or permission is required for the core example.</p><p>Debouncing waits until a user stops typing for a specified delay. For example, typing M, Mo, Moh, Mohi, Mohit without a 500 ms pause triggers only one search for Mohit. A pause of 500 ms or longer can trigger a search earlier.</p><p>Keep an original list with all records and a separate adapter list with filtered records.</p></section><section class="section" id="step-2"><h2>2. Gradle dependency</h2><p>Add the RecyclerView dependency inside the existing app module dependencies block and Sync Now. Handler is built into Android.</p><div class="file">app/build.gradle (Groovy)</div><pre><code>implementation &#x27;androidx.recyclerview:recyclerview:<span class="num">1</span>.<span class="num">3</span>.<span class="num">2</span>&#x27;</code></pre><div class="file">app/build.gradle.kts (alternative)</div><pre><code>implementation(<span class="str">&quot;androidx.recyclerview:recyclerview:1.3.2&quot;</span>)</code></pre></section><section class="section" id="step-3"><h2>3. UserModel.java</h2><p>Create a simple model class; name and city are the fields to search. The constructor initializes them and getters return the values.</p><div class="file">UserModel.java</div><pre><code><span class="kw">package</span> com.example.myapp;
+
+<span class="kw">public</span> <span class="kw">class</span> UserModel {
+
+    String name;
+    String city;
+
+    <span class="kw">public</span> UserModel(String name, String city) {
+        <span class="kw">this</span>.name = name;
+        <span class="kw">this</span>.city = city;
+    }
+
+    <span class="kw">public</span> String getName() {
+        <span class="kw">return</span> name;
+    }
+
+    <span class="kw">public</span> String getCity() {
+        <span class="kw">return</span> city;
+    }
+}</code></pre></section><section class="section" id="step-4"><h2>4. SearchHelper.java — reusable debounce and filter</h2><p>Use this common class with any list. Handler schedules tasks on the main thread. Remove the old pending Runnable and post the new one with a delay. The generic SearchText interface lets the caller select which fields to search, without changing the common helper. filterList returns a new list and does not modify the original list.</p><div class="file">SearchHelper.java</div><pre><code><span class="kw">package</span> com.example.myapp;
+
+<span class="kw">import</span> android.os.Handler;
+<span class="kw">import</span> android.os.Looper;
+
+<span class="kw">import</span> java.util.ArrayList;
+<span class="kw">import</span> java.util.List;
+<span class="kw">import</span> java.util.Locale;
+
+<span class="kw">public</span> <span class="kw">class</span> SearchHelper {
+
+    <span class="comment">// Run delayed tasks on the main UI thread.</span>
+    <span class="kw">private</span> <span class="kw">final</span> Handler handler =
+            <span class="kw">new</span> Handler(Looper.getMainLooper());
+
+    <span class="comment">// The currently scheduled search.</span>
+    <span class="kw">private</span> Runnable runnable;
+
+    <span class="comment">// Common debounce method.</span>
+    <span class="kw">public</span> <span class="kw">void</span> debounce(Runnable task, <span class="kw">long</span> delay) {
+
+        <span class="comment">// Cancel the previous pending task.</span>
+        <span class="kw">if</span> (runnable != <span class="kw">null</span>) {
+            handler.removeCallbacks(runnable);
+        }
+
+        <span class="comment">// Save the new task.</span>
+        runnable = task;
+
+        <span class="comment">// Execute only after the delay.</span>
+        handler.postDelayed(runnable, delay);
+    }
+
+    <span class="comment">// Generic interface to get the searchable field of any item.</span>
+    <span class="kw">public</span> <span class="kw">interface</span> SearchText&lt;T&gt; {
+        String getText(T item);
+    }
+
+    <span class="comment">// Common search method for any list type.</span>
+    <span class="kw">public</span> <span class="kw">static</span> &lt;T&gt; ArrayList&lt;T&gt; filterList(
+            List&lt;T&gt; originalList,
+            String query,
+            SearchText&lt;T&gt; searchText
+    ) {
+
+        ArrayList&lt;T&gt; filteredList = <span class="kw">new</span> ArrayList&lt;&gt;();
+
+        <span class="comment">// Trim whitespace and search without case sensitivity.</span>
+        String search = query.trim().toLowerCase(Locale.ROOT);
+
+        <span class="comment">// Always filter from the original data source.</span>
+        <span class="kw">for</span> (T item : originalList) {
+
+            String text = searchText.getText(item);
+
+            <span class="kw">if</span> (search.isEmpty()
+                    || (text != <span class="kw">null</span>
+                    &amp;&amp; text.toLowerCase(Locale.ROOT).contains(search))) {
+
+                <span class="comment">// Keep matching objects, not just text.</span>
+                filteredList.add(item);
+            }
+        }
+
+        <span class="kw">return</span> filteredList;
+    }
+
+    <span class="comment">// Call when the Activity is destroyed.</span>
+    <span class="kw">public</span> <span class="kw">void</span> cancel() {
+
+        <span class="kw">if</span> (runnable != <span class="kw">null</span>) {
+            handler.removeCallbacks(runnable);
+            runnable = <span class="kw">null</span>;
+        }
+    }
+}</code></pre><h3>Line-by-line explanation</h3><ul><li>Handler with Looper.getMainLooper() schedules work on the UI thread.</li><li>Runnable stores the task to execute later.</li><li>removeCallbacks cancels the previous pending task, while postDelayed schedules the newest one.</li><li>Generic &lt;T&gt; supports UserModel, ProductModel, LaunchModel or String.</li><li>searchText.getText(item) selects fields provided by the caller.</li><li>toLowerCase(Locale.ROOT) ignores letter case; contains performs a substring search.</li><li>Empty search returns every record. Null field values are handled safely.</li><li>cancel removes a pending callback when leaving the Activity.</li></ul></section><section class="section" id="step-5"><h2>5. Main screen XML</h2><p>EditText is the SearchBar, TextView displays an empty result message, and RecyclerView shows the filtered data.</p><div class="file">res/layout/activity_main.xml</div><pre><code>&lt;?xml version=<span class="str">&quot;1.0&quot;</span> encoding=<span class="str">&quot;utf-8&quot;</span>?&gt;
+&lt;LinearLayout xmlns:android=<span class="str">&quot;http://schemas.android.com/apk/res/android&quot;</span>
+    android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+    android:layout_height=<span class="str">&quot;match_parent&quot;</span>
+    android:orientation=<span class="str">&quot;vertical&quot;</span>
+    android:padding=<span class="str">&quot;10dp&quot;</span>&gt;
+
+    &lt;EditText
+        android:id=<span class="str">&quot;@+id/etSearch&quot;</span>
+        android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+        android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+        android:hint=<span class="str">&quot;Search name or city...&quot;</span>
+        android:inputType=<span class="str">&quot;text&quot;</span>
+        android:singleLine=<span class="str">&quot;true&quot;</span>
+        android:drawableStart=<span class="str">&quot;@android:drawable/ic_menu_search&quot;</span>
+        android:drawablePadding=<span class="str">&quot;10dp&quot;</span>
+        android:padding=<span class="str">&quot;12dp&quot;</span> /&gt;
+
+    &lt;TextView
+        android:id=<span class="str">&quot;@+id/txtNoData&quot;</span>
+        android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+        android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+        android:text=<span class="str">&quot;No data found&quot;</span>
+        android:textSize=<span class="str">&quot;18sp&quot;</span>
+        android:gravity=<span class="str">&quot;center&quot;</span>
+        android:padding=<span class="str">&quot;15dp&quot;</span>
+        android:visibility=<span class="str">&quot;gone&quot;</span> /&gt;
+
+    &lt;androidx.recyclerview.widget.RecyclerView
+        android:id=<span class="str">&quot;@+id/recyclerView&quot;</span>
+        android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+        android:layout_height=<span class="str">&quot;0dp&quot;</span>
+        android:layout_weight=<span class="str">&quot;1&quot;</span> /&gt;
+&lt;/LinearLayout&gt;</code></pre></section><section class="section" id="step-6"><h2>6. RecyclerView item XML</h2><p>Each row has a name, city and separator.</p><div class="file">res/layout/item_user.xml</div><pre><code>&lt;?xml version=<span class="str">&quot;1.0&quot;</span> encoding=<span class="str">&quot;utf-8&quot;</span>?&gt;
+&lt;LinearLayout xmlns:android=<span class="str">&quot;http://schemas.android.com/apk/res/android&quot;</span>
+    android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+    android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+    android:orientation=<span class="str">&quot;vertical&quot;</span>
+    android:padding=<span class="str">&quot;15dp&quot;</span>&gt;
+
+    &lt;TextView
+        android:id=<span class="str">&quot;@+id/txtName&quot;</span>
+        android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+        android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+        android:textSize=<span class="str">&quot;20sp&quot;</span>
+        android:textStyle=<span class="str">&quot;bold&quot;</span> /&gt;
+
+    &lt;TextView
+        android:id=<span class="str">&quot;@+id/txtCity&quot;</span>
+        android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+        android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+        android:textSize=<span class="str">&quot;16sp&quot;</span> /&gt;
+
+    &lt;View
+        android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+        android:layout_height=<span class="str">&quot;1dp&quot;</span>
+        android:background=<span class="str">&quot;#DDDDDD&quot;</span>
+        android:layout_marginTop=<span class="str">&quot;10dp&quot;</span> /&gt;
+&lt;/LinearLayout&gt;</code></pre></section><section class="section" id="step-7"><h2>7. UserAdapter.java — replace visible list</h2><p>The adapter receives a list and binds name and city. The updateList method replaces its displayed list and notifies RecyclerView; it does not clear the original list.</p><div class="file">UserAdapter.java</div><pre><code><span class="kw">package</span> com.example.myapp;
+
+<span class="kw">import</span> android.view.LayoutInflater;
+<span class="kw">import</span> android.view.View;
+<span class="kw">import</span> android.view.ViewGroup;
+<span class="kw">import</span> android.widget.TextView;
+
+<span class="kw">import</span> androidx.annotation.NonNull;
+<span class="kw">import</span> androidx.recyclerview.widget.RecyclerView;
+
+<span class="kw">import</span> java.util.ArrayList;
+
+<span class="kw">public</span> <span class="kw">class</span> UserAdapter <span class="kw">extends</span>
+        RecyclerView.Adapter&lt;UserAdapter.MyHolder&gt; {
+
+    ArrayList&lt;UserModel&gt; list;
+
+    <span class="kw">public</span> UserAdapter(ArrayList&lt;UserModel&gt; list) {
+        <span class="kw">this</span>.list = list;
+    }
+
+    <span class="comment">// Call after every debounced search.</span>
+    <span class="kw">public</span> <span class="kw">void</span> updateList(ArrayList&lt;UserModel&gt; newList) {
+        <span class="kw">this</span>.list = newList;
+        notifyDataSetChanged();
+    }
+
+    @NonNull
+    @Override
+    <span class="kw">public</span> MyHolder onCreateViewHolder(
+            @NonNull ViewGroup parent, <span class="kw">int</span> viewType
+    ) {
+        View view = LayoutInflater.from(parent.getContext())
+                .inflate(R.layout.item_user, parent, <span class="kw">false</span>);
+        <span class="kw">return</span> <span class="kw">new</span> MyHolder(view);
+    }
+
+    @Override
+    <span class="kw">public</span> <span class="kw">void</span> onBindViewHolder(
+            @NonNull MyHolder holder, <span class="kw">int</span> position
+    ) {
+        UserModel user = list.get(position);
+        holder.txtName.setText(user.getName());
+        holder.txtCity.setText(user.getCity());
+    }
+
+    @Override
+    <span class="kw">public</span> <span class="kw">int</span> getItemCount() {
+        <span class="kw">return</span> list.size();
+    }
+
+    <span class="kw">public</span> <span class="kw">class</span> MyHolder <span class="kw">extends</span> RecyclerView.ViewHolder {
+
+        TextView txtName, txtCity;
+
+        <span class="kw">public</span> MyHolder(@NonNull View itemView) {
+            <span class="kw">super</span>(itemView);
+            txtName = itemView.findViewById(R.id.txtName);
+            txtCity = itemView.findViewById(R.id.txtCity);
+        }
+    }
+}</code></pre></section><section class="section" id="step-8"><h2>8. MainActivity.java — SearchBar and debounce</h2><p>Keep originalList separate from the adapter list. TextWatcher receives the current query every time the edit changes, cancels any earlier pending search, then waits 500 ms. searchData uses the common filter method and updates the adapter. On destroy, cancel any delayed task.</p><div class="file">MainActivity.java</div><pre><code><span class="kw">package</span> com.example.myapp;
+
+<span class="kw">import</span> android.os.Bundle;
+<span class="kw">import</span> android.text.Editable;
+<span class="kw">import</span> android.text.TextWatcher;
+<span class="kw">import</span> android.view.View;
+<span class="kw">import</span> android.widget.EditText;
+<span class="kw">import</span> android.widget.TextView;
+
+<span class="kw">import</span> androidx.appcompat.app.AppCompatActivity;
+<span class="kw">import</span> androidx.recyclerview.widget.LinearLayoutManager;
+<span class="kw">import</span> androidx.recyclerview.widget.RecyclerView;
+
+<span class="kw">import</span> java.util.ArrayList;
+
+<span class="kw">public</span> <span class="kw">class</span> MainActivity <span class="kw">extends</span> AppCompatActivity {
+
+    EditText etSearch;
+    TextView txtNoData;
+    RecyclerView recyclerView;
+    UserAdapter adapter;
+
+    <span class="comment">// Never clear this list while filtering.</span>
+    ArrayList&lt;UserModel&gt; originalList = <span class="kw">new</span> ArrayList&lt;&gt;();
+
+    <span class="comment">// Common debounce and filter helper.</span>
+    SearchHelper searchHelper = <span class="kw">new</span> SearchHelper();
+
+    @Override
+    <span class="kw">protected</span> <span class="kw">void</span> onCreate(Bundle savedInstanceState) {
+
+        <span class="kw">super</span>.onCreate(savedInstanceState);
+        setContentView(R.layout.activity_main);
+
+        etSearch = findViewById(R.id.etSearch);
+        txtNoData = findViewById(R.id.txtNoData);
+        recyclerView = findViewById(R.id.recyclerView);
+
+        loadData();
+
+        recyclerView.setLayoutManager(
+                <span class="kw">new</span> LinearLayoutManager(<span class="kw">this</span>)
+        );
+
+        <span class="comment">// Adapter receives a copy of the complete data.</span>
+        adapter = <span class="kw">new</span> UserAdapter(<span class="kw">new</span> ArrayList&lt;&gt;(originalList));
+        recyclerView.setAdapter(adapter);
+
+        etSearch.addTextChangedListener(<span class="kw">new</span> TextWatcher() {
+
+            @Override
+            <span class="kw">public</span> <span class="kw">void</span> beforeTextChanged(
+                    CharSequence s, <span class="kw">int</span> start, <span class="kw">int</span> count, <span class="kw">int</span> after
+            ) {
+                <span class="comment">// Nothing required.</span>
+            }
+
+            @Override
+            <span class="kw">public</span> <span class="kw">void</span> onTextChanged(
+                    CharSequence s, <span class="kw">int</span> start, <span class="kw">int</span> before, <span class="kw">int</span> count
+            ) {
+                <span class="comment">// Take a snapshot of the new search keyword.</span>
+                String query = s.toString();
+
+                <span class="comment">// Wait 500 ms; cancel an older pending search.</span>
+                searchHelper.debounce(() -&gt; {
+                    searchData(query);
+                }, <span class="num">500</span>);
+            }
+
+            @Override
+            <span class="kw">public</span> <span class="kw">void</span> afterTextChanged(Editable s) {
+                <span class="comment">// Nothing required.</span>
+            }
+        });
+    }
+
+    <span class="kw">private</span> <span class="kw">void</span> loadData() {
+        originalList.add(<span class="kw">new</span> UserModel(<span class="str">&quot;Mohit Vora&quot;</span>, <span class="str">&quot;Surat&quot;</span>));
+        originalList.add(<span class="kw">new</span> UserModel(<span class="str">&quot;Rahul Patel&quot;</span>, <span class="str">&quot;Ahmedabad&quot;</span>));
+        originalList.add(<span class="kw">new</span> UserModel(<span class="str">&quot;Ravi Shah&quot;</span>, <span class="str">&quot;Rajkot&quot;</span>));
+        originalList.add(<span class="kw">new</span> UserModel(<span class="str">&quot;Jay Vora&quot;</span>, <span class="str">&quot;Surat&quot;</span>));
+        originalList.add(<span class="kw">new</span> UserModel(<span class="str">&quot;Amit Patel&quot;</span>, <span class="str">&quot;Vadodara&quot;</span>));
+        originalList.add(<span class="kw">new</span> UserModel(<span class="str">&quot;Neha Shah&quot;</span>, <span class="str">&quot;Mumbai&quot;</span>));
+    }
+
+    <span class="kw">private</span> <span class="kw">void</span> searchData(String query) {
+
+        <span class="comment">// Search name and city.</span>
+        ArrayList&lt;UserModel&gt; filteredList =
+                SearchHelper.filterList(
+                        originalList,
+                        query,
+                        user -&gt; user.getName() + <span class="str">&quot; &quot;</span> + user.getCity()
+                );
+
+        <span class="comment">// Search name only: replace the lambda with</span>
+        <span class="comment">// user -&gt; user.getName()</span>
+        <span class="comment">// Search city only: replace with user -&gt; user.getCity()</span>
+
+        adapter.updateList(filteredList);
+
+        <span class="comment">// Show or hide empty-state text.</span>
+        <span class="kw">if</span> (filteredList.isEmpty()) {
+            txtNoData.setVisibility(View.VISIBLE);
+        } <span class="kw">else</span> {
+            txtNoData.setVisibility(View.GONE);
+        }
+    }
+
+    @Override
+    <span class="kw">protected</span> <span class="kw">void</span> onDestroy() {
+        searchHelper.cancel();
+        <span class="kw">super</span>.onDestroy();
+    }
+}</code></pre><h3>Important lines</h3><ul><li>new ArrayList&lt;&gt;(originalList) creates a separate adapter data list.</li><li>TextWatcher.onTextChanged receives changes; beforeTextChanged and afterTextChanged are not needed here.</li><li>s.toString() captures the current query. debounce runs searchData once after the latest change has waited 500 ms.</li><li>filterList accepts original data, query and a lambda selecting name and city. Change only the lambda when searching another model.</li><li>updateList replaces the visible results. An empty query returns every original record again.</li><li>cancel() removes the pending task when the Activity closes.</li></ul></section><section class="section" id="step-9"><h2>9. Reuse with other lists — commented examples</h2><p>All examples below are alternatives. Uncomment only the one that matches your model and adapter; getters must exist on the actual class.</p><div class="file">ArrayList&lt;String&gt; (alternative)</div><pre><code><span class="comment">/*
+ArrayList&lt;String&gt; names = new ArrayList&lt;&gt;();
+names.add(&quot;Mohit&quot;);
+names.add(&quot;Rahul&quot;);
+names.add(&quot;Ravi&quot;);
+names.add(&quot;Amit&quot;);
+
+// Search one String directly.
+ArrayList&lt;String&gt; result = SearchHelper.filterList(
+        names, &quot;mo&quot;, name -&gt; name
+);
+
+// Output: [Mohit]
+*/</span></code></pre><div class="file">ProductModel — name / category (alternative)</div><pre><code><span class="comment">/*
+// Search product name.
+ArrayList&lt;ProductModel&gt; filteredProducts =
+        SearchHelper.filterList(
+                productList, query, product -&gt; product.getName()
+        );
+productAdapter.updateList(filteredProducts);
+
+// Search both fields.
+ArrayList&lt;ProductModel&gt; byCategory =
+        SearchHelper.filterList(
+                productList,
+                query,
+                product -&gt; product.getName() + &quot; &quot; + product.getCategory()
+        );
+productAdapter.updateList(byCategory);
+*/</span></code></pre><div class="file">User name, email and mobile (alternative)</div><pre><code><span class="comment">/*
+ArrayList&lt;UserModel&gt; filteredUsers = SearchHelper.filterList(
+        originalList,
+        query,
+        user -&gt; user.getName()
+                + &quot; &quot; + user.getEmail()
+                + &quot; &quot; + user.getMobile()
+);
+adapter.updateList(filteredUsers);
+*/</span></code></pre><div class="file">SpaceX launch data from Practical 4 (alternative)</div><pre><code><span class="comment">/*
+ArrayList&lt;LaunchModel&gt; filteredList = SearchHelper.filterList(
+        originalList,
+        query,
+        launch -&gt; launch.getName() + &quot; &quot; + launch.getFlightNumber()
+);
+adapter.updateList(filteredList);
+*/</span></code></pre><p class="note">Each alternate model needs matching getters and its own adapter updateList method. With paginated API data, local filtering searches only downloaded records. Keep a complete list of loaded items and reapply the current query when new pages append.</p></section><section class="section" id="step-10"><h2>10. Optional Retrofit server search with debounce</h2><p>When searching all server records (not only loaded pages), call a real server search endpoint after the delay. This is an integration template separate from the working local search example. DummyJSON users/search uses q, limit and skip.</p><div class="file">ApiInterface.java (alternative)</div><pre><code><span class="comment">/*
+@GET(&quot;users/search&quot;)
+Call&lt;UserResponse&gt; searchUsers(
+        @Query(&quot;q&quot;) String query,
+        @Query(&quot;limit&quot;) int limit,
+        @Query(&quot;skip&quot;) int skip
+);
+*/</span></code></pre><div class="file">MainActivity.java (alternative TextWatcher callback)</div><pre><code><span class="comment">/*
+// Fields needed for API variant:
+// Call&lt;UserResponse&gt; searchCall;
+// int skip = 0;
+// int limit = 10;
+
+// Inside onTextChanged:
+String query = s.toString();
+
+if (searchCall != null) {
+    searchCall.cancel();
+}
+
+searchHelper.debounce(() -&gt; {
+
+    // Reset the pagination position for the new query.
+    skip = 0;
+
+    // Clear displayed data for a new server search.
+    originalList.clear();
+    adapter.updateList(new ArrayList&lt;&gt;(originalList));
+
+    // Call matching server search endpoint.
+    searchApi(query);
+}, 500);
+*/</span></code></pre><div class="file">MainActivity.java (example of guarded API callback)</div><pre><code><span class="comment">/*
+private void searchApi(String query) {
+
+    searchCall = apiInterface.searchUsers(query, limit, skip);
+    Call&lt;UserResponse&gt; currentCall = searchCall;
+
+    currentCall.enqueue(new Callback&lt;UserResponse&gt;() {
+
+        @Override
+        public void onResponse(Call&lt;UserResponse&gt; call,
+                               Response&lt;UserResponse&gt; response) {
+
+            // Ignore an outdated, canceled or destroyed-screen request.
+            if (call != searchCall || call.isCanceled()
+                    || isDestroyed()) return;
+
+            if (response.isSuccessful() &amp;&amp; response.body() != null
+                    &amp;&amp; response.body().getUsers() != null) {
+
+                originalList.addAll(response.body().getUsers());
+                skip += response.body().getUsers().size();
+                adapter.updateList(new ArrayList&lt;&gt;(originalList));
+                txtNoData.setVisibility(originalList.isEmpty()
+                        ? View.VISIBLE : View.GONE);
+            }
+        }
+
+        @Override
+        public void onFailure(Call&lt;UserResponse&gt; call, Throwable t) {
+
+            if (call != searchCall || call.isCanceled()
+                    || isDestroyed()) return;
+
+            Toast.makeText(MainActivity.this,
+                    &quot;Search failed&quot;, Toast.LENGTH_SHORT).show();
+        }
+    });
+}
+*/</span></code></pre><p>To activate this template, use the matching UserResponse and API UserModel from the Retrofit GET project, adapt fields in the adapter, import Retrofit and Toast types, and initialize the common API interface. Reset skip/page and loading flags on a new query. On Activity destruction cancel the call as well as the pending debounce. The example shows a first-page server search; for further pages use the server total and the matching pagination guard.</p></section><section class="section" id="step-11"><h2>11. Manual tests and interview questions</h2><ol><li>Run the app; six users should display.</li><li>Type Surat: after 500 ms only Mohit Vora and Jay Vora appear.</li><li>Search PATEL or patel: Rahul and Amit display.</li><li>Search a nonexistent keyword: No data found appears.</li><li>Clear the query: all six users reappear.</li><li>Type rapidly and check that only the last pending search executes.</li><li>Close the Activity before 500 ms and verify no pending search runs afterward.</li></ol><dl><dt><strong>Debounce vs throttle?</strong></dt><dd>Debounce waits until input stops; throttle limits frequency.</dd><dt><strong>Why Handler and Runnable?</strong></dt><dd>Schedule and cancel delayed work on the main thread.</dd><dt><strong>Why keep an original list?</strong></dt><dd>Restore all data after clearing search and filter against the complete data set.</dd><dt><strong>Why generics?</strong></dt><dd>Reuse one search method with different types.</dd><dt><strong>Why cancel onDestroy?</strong></dt><dd>Prevent a pending task running against a destroyed Activity.</dd></dl><p class="note">This is a simple interview reference for small local lists. Very large lists may need filtering outside the UI thread. The server search snippets are optional integration templates. This example has not been built or run on an Android device.</p></section><a class="back" href="../index.html">← All projects</a></main></body></html>
