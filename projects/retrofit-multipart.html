@@ -1,0 +1,612 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Retrofit Multipart Upload | DevCode Library</title><link rel="stylesheet" href="../style.css"></head><body><header><div class="wrap"><a class="brand" href="../index.html">DevCode Library</a></div></header><main class="wrap"><a class="back" href="../index.html">← All projects</a><h1>Retrofit Multipart Image &amp; File Upload</h1><div class="intro"><p>Android Java example: select and preview gallery image, validate profile fields, prepare multipart request and upload via Retrofit. Optional auth, multiple images and PDF reference.</p><nav><ul><li><a href="#step-1">Project setup and API details</a></li><li><a href="#step-2">Profile form XML</a></li><li><a href="#step-3">Common Retrofit class</a></li><li><a href="#step-4">Multipart API interface</a></li><li><a href="#step-5">Common upload helper</a></li><li><a href="#step-6">MainActivity: select, validate and upload</a></li><li><a href="#step-7">Example server response</a></li><li><a href="#step-8">Real backend: headers and authentication</a></li><li><a href="#step-9">Upload only one image</a></li><li><a href="#step-10">Multiple image upload</a></li><li><a href="#step-11">PDF / document upload</a></li><li><a href="#step-12">Interview points and testing</a></li></ul></nav></div><section class="section" id="step-1"><h2>Project setup and API details</h2><p>Create a Java Empty Views Activity project. Change the package declarations (com.example.myapp) to match your project. All four Java classes below are needed for the main example. Keep the generated manifest, theme and SDK settings. Replace template insets handling with the one shown in MainActivity.</p><p><strong>Testing API:</strong> HTTPS POST https://httpbin.org/post. Form fields: name, email, mobile. File field: image. The public server echoes the submitted data; it does not create a profile or return a permanent image URL. Use only dummy data and a small non-sensitive test image. Do not send a real token to the demo.</p><p>httpbin documents a 1 MiB body limit; this example uses a 900 KiB image limit to leave room for multipart headers and fields. The server can rate-limit calls or be unavailable. No actual Android upload has been tested here.</p><div class="file">build.gradle (Module: app)</div><pre><code>dependencies {
+    implementation &#x27;com.squareup.retrofit2:retrofit:<span class="num">2</span>.<span class="num">11</span>.<span class="num">0</span>&#x27;
+    implementation &#x27;com.squareup.retrofit2:converter-gson:<span class="num">2</span>.<span class="num">11</span>.<span class="num">0</span>&#x27;
+    implementation &#x27;com.squareup.okhttp3:okhttp:<span class="num">4</span>.<span class="num">12</span>.<span class="num">0</span>&#x27;
+}</code></pre><p>Keep the generated AppCompat/AndroidX dependencies. These are example versions, not a claim that they are latest. For Kotlin DSL, use implementation("group:artifact:version"). Add internet permission inside the manifest, outside the application element. The picker grants URI access, so no broad storage permission is needed.</p><div class="file">AndroidManifest.xml (add permission)</div><pre><code>&lt;uses-permission android:name=<span class="str">&quot;android.permission.INTERNET&quot;</span>/&gt;</code></pre></section><section class="section" id="step-2"><h2>Profile form XML</h2><div class="file">res/layout/activity_main.xml</div><pre><code>&lt;?xml version=<span class="str">&quot;1.0&quot;</span> encoding=<span class="str">&quot;utf-8&quot;</span>?&gt;
+&lt;ScrollView
+    xmlns:android=<span class="str">&quot;http://schemas.android.com/apk/res/android&quot;</span>
+    android:id=<span class="str">&quot;@+id/root&quot;</span>
+    android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+    android:layout_height=<span class="str">&quot;match_parent&quot;</span>&gt;
+
+    &lt;LinearLayout
+        android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+        android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+        android:orientation=<span class="str">&quot;vertical&quot;</span>
+        android:padding=<span class="str">&quot;20dp&quot;</span>&gt;
+
+        &lt;ImageView android:id=<span class="str">&quot;@+id/imgProfile&quot;</span>
+            android:layout_width=<span class="str">&quot;120dp&quot;</span>
+            android:layout_height=<span class="str">&quot;120dp&quot;</span>
+            android:layout_gravity=<span class="str">&quot;center&quot;</span>
+            android:contentDescription=<span class="str">&quot;Selected profile image&quot;</span>
+            android:scaleType=<span class="str">&quot;centerCrop&quot;</span>
+            android:src=<span class="str">&quot;@android:drawable/ic_menu_gallery&quot;</span>/&gt;
+
+        &lt;Button android:id=<span class="str">&quot;@+id/btnSelectImage&quot;</span>
+            android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+            android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+            android:text=<span class="str">&quot;Select Image&quot;</span>/&gt;
+
+        &lt;EditText android:id=<span class="str">&quot;@+id/etName&quot;</span>
+            android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+            android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+            android:hint=<span class="str">&quot;Enter Name&quot;</span>
+            android:inputType=<span class="str">&quot;textPersonName&quot;</span>
+            android:maxLength=<span class="str">&quot;100&quot;</span>/&gt;
+
+        &lt;EditText android:id=<span class="str">&quot;@+id/etEmail&quot;</span>
+            android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+            android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+            android:hint=<span class="str">&quot;Enter Email&quot;</span>
+            android:inputType=<span class="str">&quot;textEmailAddress&quot;</span>
+            android:maxLength=<span class="str">&quot;254&quot;</span>/&gt;
+
+        &lt;EditText android:id=<span class="str">&quot;@+id/etMobile&quot;</span>
+            android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+            android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+            android:hint=<span class="str">&quot;Enter Mobile&quot;</span>
+            android:inputType=<span class="str">&quot;phone&quot;</span>
+            android:maxLength=<span class="str">&quot;10&quot;</span>/&gt;
+
+        &lt;Button android:id=<span class="str">&quot;@+id/btnUpload&quot;</span>
+            android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+            android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+            android:text=<span class="str">&quot;Upload Profile&quot;</span>/&gt;
+
+        &lt;ProgressBar android:id=<span class="str">&quot;@+id/progressBar&quot;</span>
+            android:layout_width=<span class="str">&quot;wrap_content&quot;</span>
+            android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+            android:layout_gravity=<span class="str">&quot;center&quot;</span>
+            android:visibility=<span class="str">&quot;gone&quot;</span>/&gt;
+
+        &lt;TextView android:id=<span class="str">&quot;@+id/tvResult&quot;</span>
+            android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+            android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+            android:textSize=<span class="str">&quot;16sp&quot;</span>/&gt;
+    &lt;/LinearLayout&gt;
+&lt;/ScrollView&gt;</code></pre></section><section class="section" id="step-3"><h2>Common Retrofit class</h2><div class="file">RetrofitClient.java</div><pre><code><span class="kw">package</span> com.example.myapp;
+
+<span class="kw">import</span> java.util.concurrent.TimeUnit;
+<span class="kw">import</span> okhttp3.OkHttpClient;
+<span class="kw">import</span> retrofit2.Retrofit;
+<span class="kw">import</span> retrofit2.converter.gson.GsonConverterFactory;
+
+<span class="kw">public</span> <span class="kw">class</span> RetrofitClient {
+
+    <span class="kw">private</span> <span class="kw">static</span> <span class="kw">final</span> String BASE_URL = <span class="str">&quot;https://httpbin.org/&quot;</span>;
+    <span class="kw">private</span> <span class="kw">static</span> Retrofit retrofit;
+
+    <span class="kw">public</span> <span class="kw">static</span> synchronized Retrofit getInstance() {
+
+        <span class="kw">if</span> (retrofit == <span class="kw">null</span>) {
+            OkHttpClient client = <span class="kw">new</span> OkHttpClient.Builder()
+                    .connectTimeout(<span class="num">30</span>, TimeUnit.SECONDS)
+                    .readTimeout(<span class="num">60</span>, TimeUnit.SECONDS)
+                    .writeTimeout(<span class="num">60</span>, TimeUnit.SECONDS)
+                    .build();
+
+            retrofit = <span class="kw">new</span> Retrofit.Builder()
+                    .baseUrl(BASE_URL)
+                    .client(client)
+                    .addConverterFactory(GsonConverterFactory.create())
+                    .build();
+        }
+
+        <span class="kw">return</span> retrofit;
+    }
+
+    <span class="comment">// Reusable generic method for creating API interfaces.</span>
+    <span class="kw">public</span> <span class="kw">static</span> &lt;T&gt; T getApi(Class&lt;T&gt; apiClass) {
+        <span class="kw">return</span> getInstance().create(apiClass);
+    }
+}</code></pre></section><section class="section" id="step-4"><h2>Multipart API interface</h2><div class="file">ApiService.java</div><pre><code><span class="kw">package</span> com.example.myapp;
+
+<span class="kw">import</span> com.google.gson.JsonObject;
+<span class="kw">import</span> okhttp3.MultipartBody;
+<span class="kw">import</span> okhttp3.RequestBody;
+<span class="kw">import</span> retrofit2.Call;
+<span class="kw">import</span> retrofit2.http.Multipart;
+<span class="kw">import</span> retrofit2.http.POST;
+<span class="kw">import</span> retrofit2.http.Part;
+
+<span class="kw">public</span> <span class="kw">interface</span> ApiService {
+
+    @Multipart
+    @POST(<span class="str">&quot;post&quot;</span>)
+    Call&lt;JsonObject&gt; uploadProfile(
+            @Part(<span class="str">&quot;name&quot;</span>) RequestBody name,
+            @Part(<span class="str">&quot;email&quot;</span>) RequestBody email,
+            @Part(<span class="str">&quot;mobile&quot;</span>) RequestBody mobile,
+            @Part MultipartBody.Part image
+    );
+}</code></pre><p>Text parts use named @Part annotations. Image part is created with createFormData, which already gives the part its field name and file name. Do not set Content-Type manually: OkHttp adds the multipart boundary.</p></section><section class="section" id="step-5"><h2>Common upload helper</h2><div class="file">UploadHelper.java</div><pre><code><span class="kw">package</span> com.example.myapp;
+
+<span class="kw">import</span> android.content.Context;
+<span class="kw">import</span> android.net.Uri;
+<span class="kw">import</span> android.webkit.MimeTypeMap;
+<span class="kw">import</span> java.io.File;
+<span class="kw">import</span> java.io.FileOutputStream;
+<span class="kw">import</span> java.io.InputStream;
+<span class="kw">import</span> java.io.IOException;
+<span class="kw">import</span> okhttp3.MediaType;
+<span class="kw">import</span> okhttp3.MultipartBody;
+<span class="kw">import</span> okhttp3.RequestBody;
+
+<span class="kw">public</span> <span class="kw">class</span> UploadHelper {
+
+    <span class="comment">// Public API request limit is 1 MiB. Leave space for form parts.</span>
+    <span class="kw">public</span> <span class="kw">static</span> <span class="kw">final</span> <span class="kw">long</span> MAX_SIZE = <span class="num">900</span> * <span class="num">1024</span>;
+
+    <span class="kw">public</span> <span class="kw">static</span> RequestBody createTextBody(String value) {
+        <span class="kw">return</span> RequestBody.create(MediaType.parse(<span class="str">&quot;text/plain&quot;</span>), value);
+    }
+
+    <span class="kw">public</span> <span class="kw">static</span> String getMimeType(Context context, Uri uri) {
+        String mimeType = context.getContentResolver().getType(uri);
+
+        <span class="kw">if</span> (mimeType == <span class="kw">null</span> || !mimeType.startsWith(<span class="str">&quot;image/&quot;</span>)) {
+            <span class="kw">throw</span> <span class="kw">new</span> IllegalArgumentException(<span class="str">&quot;Invalid image type&quot;</span>);
+        }
+        <span class="kw">return</span> mimeType;
+    }
+
+    <span class="comment">// Reusable for images and documents. Call on a background thread.</span>
+    <span class="kw">public</span> <span class="kw">static</span> File getFileFromUri(Context context, Uri uri,
+            String mimeType) throws IOException {
+        <span class="kw">return</span> getFileFromUri(context, uri, mimeType, MAX_SIZE);
+    }
+
+    <span class="kw">public</span> <span class="kw">static</span> File getFileFromUri(Context context, Uri uri,
+            String mimeType, <span class="kw">long</span> maxBytes) throws IOException {
+
+        String extension = MimeTypeMap.getSingleton()
+                .getExtensionFromMimeType(mimeType);
+
+        <span class="kw">if</span> (extension == <span class="kw">null</span>) {
+            extension = <span class="str">&quot;bin&quot;</span>;
+        }
+
+        File file = File.createTempFile(
+                <span class="str">&quot;upload_&quot;</span>, <span class="str">&quot;.&quot;</span> + extension, context.getCacheDir());
+
+        <span class="kw">try</span> (InputStream input = context.getContentResolver()
+                     .openInputStream(uri);
+             FileOutputStream output = <span class="kw">new</span> FileOutputStream(file)) {
+
+            <span class="kw">if</span> (input == <span class="kw">null</span>) {
+                <span class="kw">throw</span> <span class="kw">new</span> IOException(<span class="str">&quot;Cannot read selected file&quot;</span>);
+            }
+
+            byte[] buffer = <span class="kw">new</span> byte[<span class="num">8192</span>];
+            <span class="kw">long</span> total = <span class="num">0</span>;
+            <span class="kw">int</span> length;
+
+            <span class="comment">// Copy from content URI, not a guessed filesystem path.</span>
+            while ((length = input.read(buffer)) != -<span class="num">1</span>) {
+                total += length;
+
+                <span class="kw">if</span> (total &gt; maxBytes) {
+                    <span class="kw">throw</span> <span class="kw">new</span> IOException(<span class="str">&quot;Selected file exceeds size limit&quot;</span>);
+                }
+
+                output.write(buffer, <span class="num">0</span>, length);
+            }
+
+            <span class="kw">if</span> (total == <span class="num">0</span>) {
+                <span class="kw">throw</span> <span class="kw">new</span> IOException(<span class="str">&quot;Selected file is empty&quot;</span>);
+            }
+
+            <span class="kw">return</span> file;
+
+        } <span class="kw">catch</span> (IOException | RuntimeException e) {
+            <span class="comment">// Clean up incomplete temporary file.</span>
+            file.delete();
+            <span class="kw">throw</span> e;
+        }
+    }
+
+    <span class="comment">// Same method also works for PDFs and other permitted MIME types.</span>
+    <span class="kw">public</span> <span class="kw">static</span> MultipartBody.Part createImagePart(
+            String key, File file, String mimeType) {
+
+        RequestBody requestFile = RequestBody.create(
+                MediaType.parse(mimeType), file);
+
+        <span class="kw">return</span> MultipartBody.Part.createFormData(
+                key, file.getName(), requestFile);
+    }
+}</code></pre><p>URI → ContentResolver InputStream → temporary cache File → RequestBody → MultipartBody.Part. MIME type is a client-side hint; the real backend must validate file contents, size and authorization independently.</p></section><section class="section" id="step-6"><h2>MainActivity: select, validate and upload</h2><div class="file">MainActivity.java</div><pre><code><span class="kw">package</span> com.example.myapp;
+
+<span class="kw">import</span> android.net.Uri;
+<span class="kw">import</span> android.os.Bundle;
+<span class="kw">import</span> android.util.Patterns;
+<span class="kw">import</span> android.view.View;
+<span class="kw">import</span> android.widget.*;
+<span class="kw">import</span> androidx.activity.result.ActivityResultLauncher;
+<span class="kw">import</span> androidx.activity.result.contract.ActivityResultContracts;
+<span class="kw">import</span> androidx.appcompat.app.AppCompatActivity;
+<span class="kw">import</span> androidx.core.graphics.Insets;
+<span class="kw">import</span> androidx.core.view.ViewCompat;
+<span class="kw">import</span> androidx.core.view.WindowCompat;
+<span class="kw">import</span> androidx.core.view.WindowInsetsCompat;
+
+<span class="kw">import</span> com.google.gson.JsonObject;
+<span class="kw">import</span> java.io.File;
+<span class="kw">import</span> okhttp3.MultipartBody;
+<span class="kw">import</span> okhttp3.RequestBody;
+<span class="kw">import</span> retrofit2.Call;
+<span class="kw">import</span> retrofit2.Callback;
+<span class="kw">import</span> retrofit2.Response;
+
+<span class="kw">public</span> <span class="kw">class</span> MainActivity <span class="kw">extends</span> AppCompatActivity {
+
+    EditText etName, etEmail, etMobile;
+    ImageView imgProfile;
+    Button btnSelectImage, btnUpload;
+    ProgressBar progressBar;
+    TextView tvResult;
+
+    Uri imageUri;
+    ApiService apiService;
+    Call&lt;JsonObject&gt; uploadCall;
+
+    <span class="comment">// Modern gallery picker: receives URI and previews selected image.</span>
+    ActivityResultLauncher&lt;String&gt; imagePicker =
+            registerForActivityResult(
+                    <span class="kw">new</span> ActivityResultContracts.GetContent(), uri -&gt; {
+                <span class="kw">if</span> (uri != <span class="kw">null</span>) {
+                    imageUri = uri;
+                    imgProfile.setImageURI(uri);
+                }
+            });
+
+    @Override
+    <span class="kw">protected</span> <span class="kw">void</span> onCreate(Bundle savedInstanceState) {
+        <span class="kw">super</span>.onCreate(savedInstanceState);
+        setContentView(R.layout.activity_main);
+
+        <span class="comment">// Avoid overlap with system bars on newer Android versions.</span>
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), <span class="kw">false</span>);
+        View root = findViewById(R.id.root);
+        ViewCompat.setOnApplyWindowInsetsListener(root, (view, windowInsets) -&gt; {
+            Insets bars = windowInsets.getInsets(
+                    WindowInsetsCompat.Type.systemBars()
+                    | WindowInsetsCompat.Type.displayCutout()
+                    | WindowInsetsCompat.Type.ime());
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            <span class="kw">return</span> WindowInsetsCompat.CONSUMED;
+        });
+        ViewCompat.requestApplyInsets(root);
+
+        etName = findViewById(R.id.etName);
+        etEmail = findViewById(R.id.etEmail);
+        etMobile = findViewById(R.id.etMobile);
+        imgProfile = findViewById(R.id.imgProfile);
+        btnSelectImage = findViewById(R.id.btnSelectImage);
+        btnUpload = findViewById(R.id.btnUpload);
+        progressBar = findViewById(R.id.progressBar);
+        tvResult = findViewById(R.id.tvResult);
+
+        apiService = RetrofitClient.getApi(ApiService.<span class="kw">class</span>);
+
+        <span class="comment">// Open picker for image files.</span>
+        btnSelectImage.setOnClickListener(v -&gt; imagePicker.launch(<span class="str">&quot;image/*&quot;</span>));
+
+        btnUpload.setOnClickListener(v -&gt; {
+            <span class="kw">if</span> (validateData()) {
+                uploadProfile();
+            }
+        });
+    }
+
+    <span class="kw">private</span> <span class="kw">boolean</span> validateData() {
+
+        String name = etName.getText().toString().trim();
+        String email = etEmail.getText().toString().trim();
+        String mobile = etMobile.getText().toString().trim();
+
+        <span class="kw">if</span> (name.isEmpty()) {
+            etName.setError(<span class="str">&quot;Enter name&quot;</span>);
+            <span class="kw">return</span> <span class="kw">false</span>;
+        }
+
+        <span class="kw">if</span> (!Patterns.EMAIL_ADDRESS.matcher(email).matches()) {
+            etEmail.setError(<span class="str">&quot;Enter valid email&quot;</span>);
+            <span class="kw">return</span> <span class="kw">false</span>;
+        }
+
+        <span class="comment">// Example validation for a 10-digit Indian mobile number.</span>
+        <span class="kw">if</span> (!mobile.matches(<span class="str">&quot;[6-9][0-9]{9}&quot;</span>)) {
+            etMobile.setError(<span class="str">&quot;Enter valid mobile number&quot;</span>);
+            <span class="kw">return</span> <span class="kw">false</span>;
+        }
+
+        <span class="kw">if</span> (imageUri == <span class="kw">null</span>) {
+            Toast.makeText(<span class="kw">this</span>, <span class="str">&quot;Please select image&quot;</span>,
+                    Toast.LENGTH_SHORT).show();
+            <span class="kw">return</span> <span class="kw">false</span>;
+        }
+
+        <span class="kw">return</span> <span class="kw">true</span>;
+    }
+
+    <span class="kw">private</span> <span class="kw">void</span> showLoading(<span class="kw">boolean</span> loading) {
+        progressBar.setVisibility(loading ? View.VISIBLE : View.GONE);
+        btnUpload.setEnabled(!loading);
+        btnSelectImage.setEnabled(!loading);
+    }
+
+    <span class="kw">private</span> <span class="kw">void</span> uploadProfile() {
+
+        showLoading(<span class="kw">true</span>);
+        tvResult.setText(<span class="str">&quot;&quot;</span>);
+
+        <span class="comment">// Capture user values on the UI thread.</span>
+        String name = etName.getText().toString().trim();
+        String email = etEmail.getText().toString().trim();
+        String mobile = etMobile.getText().toString().trim();
+        Uri selectedImage = imageUri;
+
+        <span class="comment">// File copies should not block UI.</span>
+        <span class="kw">new</span> Thread(() -&gt; {
+
+            File temporaryFile = <span class="kw">null</span>;
+
+            <span class="kw">try</span> {
+                String mimeType = UploadHelper.getMimeType(<span class="kw">this</span>, selectedImage);
+
+                temporaryFile = UploadHelper.getFileFromUri(
+                        <span class="kw">this</span>, selectedImage, mimeType);
+
+                RequestBody nameBody = UploadHelper.createTextBody(name);
+                RequestBody emailBody = UploadHelper.createTextBody(email);
+                RequestBody mobileBody = UploadHelper.createTextBody(mobile);
+
+                MultipartBody.Part imagePart = UploadHelper.createImagePart(
+                        <span class="str">&quot;image&quot;</span>, temporaryFile, mimeType);
+
+                File uploadedFile = temporaryFile;
+
+                Call&lt;JsonObject&gt; call = apiService.uploadProfile(
+                        nameBody, emailBody, mobileBody, imagePart);
+
+                runOnUiThread(() -&gt; {
+
+                    <span class="kw">if</span> (isFinishing() || isDestroyed()) {
+                        uploadedFile.delete();
+                        <span class="kw">return</span>;
+                    }
+
+                    uploadCall = call;
+                    executeUpload(call, uploadedFile);
+                });
+
+            } <span class="kw">catch</span> (Exception e) {
+
+                <span class="kw">if</span> (temporaryFile != <span class="kw">null</span>) {
+                    temporaryFile.delete();
+                }
+
+                runOnUiThread(() -&gt; {
+                    <span class="kw">if</span> (isFinishing() || isDestroyed()) {
+                        <span class="kw">return</span>;
+                    }
+
+                    showLoading(<span class="kw">false</span>);
+                    tvResult.setText(<span class="str">&quot;Error: &quot;</span> + e.getMessage());
+                });
+            }
+        }).start();
+    }
+
+    <span class="kw">private</span> <span class="kw">void</span> executeUpload(Call&lt;JsonObject&gt; call, File uploadedFile) {
+
+        call.enqueue(<span class="kw">new</span> Callback&lt;JsonObject&gt;() {
+
+            @Override
+            <span class="kw">public</span> <span class="kw">void</span> onResponse(Call&lt;JsonObject&gt; call,
+                    Response&lt;JsonObject&gt; response) {
+
+                uploadedFile.delete();
+                uploadCall = <span class="kw">null</span>;
+
+                <span class="kw">if</span> (isFinishing() || isDestroyed()) {
+                    <span class="kw">return</span>;
+                }
+
+                showLoading(<span class="kw">false</span>);
+
+                <span class="kw">if</span> (response.isSuccessful() &amp;&amp; response.body() != <span class="kw">null</span>) {
+
+                    JsonObject result = response.body();
+
+                    JsonObject form = result.has(<span class="str">&quot;form&quot;</span>)
+                            &amp;&amp; result.get(<span class="str">&quot;form&quot;</span>).isJsonObject()
+                            ? result.getAsJsonObject(<span class="str">&quot;form&quot;</span>) : <span class="kw">null</span>;
+
+                    JsonObject files = result.has(<span class="str">&quot;files&quot;</span>)
+                            &amp;&amp; result.get(<span class="str">&quot;files&quot;</span>).isJsonObject()
+                            ? result.getAsJsonObject(<span class="str">&quot;files&quot;</span>) : <span class="kw">null</span>;
+
+                    <span class="kw">if</span> (form != <span class="kw">null</span> &amp;&amp; files != <span class="kw">null</span> &amp;&amp; files.has(<span class="str">&quot;image&quot;</span>)) {
+                        tvResult.setText(<span class="str">&quot;Upload Successful!&quot;</span>
+                                + <span class="str">&quot;\n\nForm data:\n&quot;</span> + form
+                                + <span class="str">&quot;\n\nImage received: Yes&quot;</span>);
+
+                        Toast.makeText(MainActivity.<span class="kw">this</span>,
+                                <span class="str">&quot;Upload successful&quot;</span>, Toast.LENGTH_SHORT).show();
+
+                    } <span class="kw">else</span> {
+                        tvResult.setText(<span class="str">&quot;Unexpected API response&quot;</span>);
+                    }
+
+                } <span class="kw">else</span> {
+                    <span class="comment">// Close any unused error body.</span>
+                    <span class="kw">if</span> (response.errorBody() != <span class="kw">null</span>) {
+                        response.errorBody().close();
+                    }
+                    tvResult.setText(<span class="str">&quot;API Error: &quot;</span> + response.code());
+                }
+            }
+
+            @Override
+            <span class="kw">public</span> <span class="kw">void</span> onFailure(Call&lt;JsonObject&gt; call, Throwable t) {
+
+                uploadedFile.delete();
+                uploadCall = <span class="kw">null</span>;
+
+                <span class="kw">if</span> (isFinishing() || isDestroyed()) {
+                    <span class="kw">return</span>;
+                }
+
+                showLoading(<span class="kw">false</span>);
+                tvResult.setText(<span class="str">&quot;Upload failed: &quot;</span> + t.getMessage());
+            }
+        });
+    }
+
+    @Override
+    <span class="kw">protected</span> <span class="kw">void</span> onDestroy() {
+        <span class="comment">// Cancel active network request when screen is destroyed.</span>
+        <span class="kw">if</span> (uploadCall != <span class="kw">null</span>) {
+            uploadCall.cancel();
+        }
+        <span class="kw">super</span>.onDestroy();
+    }
+}</code></pre><p>This is a foreground practice upload, not a long-running background job. Rotating or closing the Activity cancels an active upload; select the image again after rotation. For large images use a downsampled preview and a background-aware upload architecture.</p></section><section class="section" id="step-7"><h2>Example server response</h2><div class="file">Example response (abbreviated JSON)</div><pre><code>{
+  <span class="str">&quot;form&quot;</span>: {
+    <span class="str">&quot;name&quot;</span>: <span class="str">&quot;Test User&quot;</span>,
+    <span class="str">&quot;email&quot;</span>: <span class="str">&quot;test@example.com&quot;</span>,
+    <span class="str">&quot;mobile&quot;</span>: <span class="str">&quot;9000000000&quot;</span>
+  },
+  <span class="str">&quot;files&quot;</span>: {
+    <span class="str">&quot;image&quot;</span>: <span class="str">&quot;data:image/jpeg;base64,...&quot;</span>
+  },
+  <span class="str">&quot;url&quot;</span>: <span class="str">&quot;https://httpbin.org/post&quot;</span>
+}</code></pre><p>Read form and files to check whether the server received your image. A successful response here confirms receipt, not permanent storage.</p></section><section class="section" id="step-8"><h2>Real backend: headers and authentication</h2><p>These are optional method variants for your own server, not extra endpoints available on httpbin. Change the base URL to your HTTPS backend and match field names to its contract. Include import retrofit2.http.Header; use a genuine token only with your trusted API. If using the earlier SharedPreferences helper, adapt its getter; protect real sensitive credentials using suitable secure storage.</p><div class="file">ApiService — authenticated method (inside interface)</div><pre><code>@Multipart
+@POST(<span class="str">&quot;upload-profile&quot;</span>)
+Call&lt;JsonObject&gt; uploadProfile(
+        @Header(<span class="str">&quot;Authorization&quot;</span>) String token,
+        @Header(<span class="str">&quot;Accept&quot;</span>) String accept,
+        @Part(<span class="str">&quot;name&quot;</span>) RequestBody name,
+        @Part(<span class="str">&quot;email&quot;</span>) RequestBody email,
+        @Part(<span class="str">&quot;mobile&quot;</span>) RequestBody mobile,
+        @Part MultipartBody.Part image
+);</code></pre><div class="file">Call with headers (inside upload method)</div><pre><code><span class="comment">// token comes from your authenticated session.</span>
+Call&lt;JsonObject&gt; call = apiService.uploadProfile(
+        <span class="str">&quot;Bearer &quot;</span> + token, <span class="str">&quot;application/json&quot;</span>,
+        nameBody, emailBody, mobileBody, imagePart);
+<span class="comment">// Pass call and the temporary File to executeUpload as in MainActivity.</span></code></pre></section><section class="section" id="step-9"><h2>Upload only one image</h2><div class="file">ApiService — optional real backend method</div><pre><code>@Multipart
+@POST(<span class="str">&quot;upload-image&quot;</span>)
+Call&lt;JsonObject&gt; uploadImage(@Part MultipartBody.Part image);</code></pre><div class="file">Call (after preparing cache file on background thread)</div><pre><code>MultipartBody.Part imagePart =
+        UploadHelper.createImagePart(<span class="str">&quot;image&quot;</span>, file, mimeType);
+Call&lt;JsonObject&gt; call = apiService.uploadImage(imagePart);
+<span class="comment">// Enqueue with callbacks and delete file on success or failure.</span></code></pre></section><section class="section" id="step-10"><h2>Multiple image upload</h2><p>Use the following snippets as alternatives in your own app. Import java.util.List and java.util.ArrayList, add the fields to your Activity and add the method to ApiService. Match images[] to the backend contract. The sample server limits the whole request, not each file separately; for your own endpoint choose a configured total size limit.</p><div class="file">ApiService — optional multi-image method</div><pre><code>@Multipart
+@POST(<span class="str">&quot;upload-images&quot;</span>)
+Call&lt;JsonObject&gt; uploadImages(
+        @Part(<span class="str">&quot;name&quot;</span>) RequestBody name,
+        @Part List&lt;MultipartBody.Part&gt; images);</code></pre><div class="file">Activity fields and picker</div><pre><code>List&lt;Uri&gt; selectedImages = <span class="kw">new</span> ArrayList&lt;&gt;();
+
+ActivityResultLauncher&lt;String&gt; multipleImagePicker =
+        registerForActivityResult(
+                <span class="kw">new</span> ActivityResultContracts.GetMultipleContents(), uris -&gt; {
+                    selectedImages.clear();
+                    selectedImages.addAll(uris);
+                });
+
+<span class="comment">// In the select button listener:</span>
+<span class="comment">// multipleImagePicker.launch(&quot;image/*&quot;);</span></code></pre><div class="file">Prepare and send (inside Activity method)</div><pre><code><span class="comment">// Copy selected URI list and form name on UI thread first.</span>
+List&lt;Uri&gt; uris = <span class="kw">new</span> ArrayList&lt;&gt;(selectedImages);
+String name = etName.getText().toString().trim();
+
+<span class="kw">if</span> (uris.isEmpty()) {
+    Toast.makeText(<span class="kw">this</span>, <span class="str">&quot;Select images&quot;</span>, Toast.LENGTH_SHORT).show();
+    <span class="kw">return</span>;
+}
+
+<span class="comment">// Example total limit: 900 KiB across all files.</span>
+<span class="kw">new</span> Thread(() -&gt; {
+    List&lt;File&gt; tempFiles = <span class="kw">new</span> ArrayList&lt;&gt;();
+    List&lt;MultipartBody.Part&gt; parts = <span class="kw">new</span> ArrayList&lt;&gt;();
+    <span class="kw">long</span> remaining = UploadHelper.MAX_SIZE;
+
+    <span class="kw">try</span> {
+        <span class="kw">for</span> (Uri uri : uris) {
+            String mime = UploadHelper.getMimeType(<span class="kw">this</span>, uri);
+            File file = UploadHelper.getFileFromUri(<span class="kw">this</span>, uri, mime, remaining);
+            tempFiles.add(file);
+            remaining -= file.length();
+
+            parts.add(UploadHelper.createImagePart(<span class="str">&quot;images[]&quot;</span>, file, mime));
+        }
+
+        <span class="comment">// execute() is synchronous: this runs on the background thread.</span>
+        Response&lt;JsonObject&gt; response = apiService.uploadImages(
+                UploadHelper.createTextBody(name), parts).execute();
+
+        String message = response.isSuccessful()
+                ? <span class="str">&quot;Server accepted request&quot;</span> : <span class="str">&quot;Error: &quot;</span> + response.code();
+
+        <span class="kw">if</span> (response.errorBody() != <span class="kw">null</span>) {
+            response.errorBody().close();
+        }
+        runOnUiThread(() -&gt; {
+            <span class="kw">if</span> (!isDestroyed() &amp;&amp; !isFinishing()) tvResult.setText(message);
+        });
+    } <span class="kw">catch</span> (Exception e) {
+        runOnUiThread(() -&gt; {
+            <span class="kw">if</span> (!isDestroyed() &amp;&amp; !isFinishing())
+                tvResult.setText(<span class="str">&quot;Error: &quot;</span> + e.getMessage());
+        });
+    } finally {
+        <span class="comment">// Always remove temporary files.</span>
+        <span class="kw">for</span> (File file : tempFiles) {
+            file.delete();
+        }
+    }
+}).start();</code></pre><p>For this optional variant, add loading and cancellation handling like the main example before production use; the response schema is backend-specific.</p></section><section class="section" id="step-11"><h2>PDF / document upload</h2><p>Choose a PDF using GetContent, then copy the file in a background thread using the general helper instead of the image-only MIME validation. The field name document must match the server.</p><div class="file">ApiService — optional PDF method</div><pre><code>@Multipart
+@POST(<span class="str">&quot;upload-document&quot;</span>)
+Call&lt;JsonObject&gt; uploadDocument(@Part MultipartBody.Part document);</code></pre><div class="file">Activity fields and picker</div><pre><code>Uri documentUri;
+ActivityResultLauncher&lt;String&gt; documentPicker =
+        registerForActivityResult(
+                <span class="kw">new</span> ActivityResultContracts.GetContent(), uri -&gt; {
+                    <span class="kw">if</span> (uri != <span class="kw">null</span>) documentUri = uri;
+                });
+<span class="comment">// In select button listener: documentPicker.launch(&quot;application/pdf&quot;);</span></code></pre><div class="file">Prepare and upload PDF (inside Activity method)</div><pre><code>Uri selected = documentUri;
+<span class="kw">if</span> (selected == <span class="kw">null</span>) <span class="kw">return</span>;
+
+<span class="kw">new</span> Thread(() -&gt; {
+    File file = <span class="kw">null</span>;
+    <span class="kw">try</span> {
+        String mime = getContentResolver().getType(selected);
+        <span class="kw">if</span> (!<span class="str">&quot;application/pdf&quot;</span>.equals(mime)) {
+            <span class="kw">throw</span> <span class="kw">new</span> IllegalArgumentException(<span class="str">&quot;Select a PDF document&quot;</span>);
+        }
+
+        file = UploadHelper.getFileFromUri(<span class="kw">this</span>, selected, mime);
+
+        MultipartBody.Part document = UploadHelper.createImagePart(
+                <span class="str">&quot;document&quot;</span>, file, mime);
+
+        Response&lt;JsonObject&gt; response =
+                apiService.uploadDocument(document).execute();
+
+        String message = response.isSuccessful()
+                ? <span class="str">&quot;Server accepted PDF&quot;</span> : <span class="str">&quot;Error: &quot;</span> + response.code();
+
+        <span class="kw">if</span> (response.errorBody() != <span class="kw">null</span>) {
+            response.errorBody().close();
+        }
+        runOnUiThread(() -&gt; {
+            <span class="kw">if</span> (!isDestroyed() &amp;&amp; !isFinishing()) tvResult.setText(message);
+        });
+    } <span class="kw">catch</span> (Exception e) {
+        runOnUiThread(() -&gt; {
+            <span class="kw">if</span> (!isDestroyed() &amp;&amp; !isFinishing())
+                tvResult.setText(<span class="str">&quot;Error: &quot;</span> + e.getMessage());
+        });
+    } finally {
+        <span class="kw">if</span> (file != <span class="kw">null</span>) file.delete();
+    }
+}).start();</code></pre><p>Use your real backend file limits and cancellation strategy for documents. MIME alone is not a security check; the server must validate contents.</p></section><section class="section" id="step-12"><h2>Interview points and testing</h2><ul><li>@Body is the whole body, @Part is an individual part of multipart/form-data.</li><li>RequestBody holds bytes and content type; MultipartBody.Part adds part headers such as name and filename.</li><li>ContentResolver lets the app read selected content URI without needing a raw storage path.</li><li>Do not block the main thread for file copying or synchronous API calls.</li><li>Use OkHttp/Retrofit for content type and multipart boundary; never manually construct it unless implementing the protocol yourself.</li><li>Use enqueue for asynchronous networking, execute only off the UI thread.</li></ul><p>Test empty fields, invalid email and mobile, cancel picker, select a small dummy image, successful echo, oversized file, no internet, failed response and navigating away. Multiple-image and PDF snippets require matching backend endpoints. The website includes source code, not a precompiled Android application.</p><p>References: <a href="https://www.httpbin.org/">httpbin testing service</a>; <a href="https://developer.android.com/reference/androidx/activity/result/contract/ActivityResultContracts.GetContent">Android GetContent picker</a>.</p></section><a class="back" href="../index.html">← All projects</a></main></body></html>
