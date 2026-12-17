@@ -1,0 +1,918 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Retrofit POST API | DevCode Library</title><link rel="stylesheet" href="../style.css"></head><body><header><div class="wrap"><a class="brand" href="../index.html">DevCode Library</a></div></header><main class="wrap"><a class="back" href="../index.html">← All projects</a><h1>Retrofit POST API — Pagination, Images &amp; Item Details</h1><div class="intro"><p>Android Java · POST headers and body, RecyclerView end detection, Glide, shared classes, and four pagination methods. SpaceX page-in-body is active; other methods are commented alternatives.</p><nav><h2>Project files and steps</h2><ul><li><a href="#step-1">1. Setup and API</a></li><li><a href="#step-2">2. Gradle dependencies</a></li><li><a href="#step-3">3. AndroidManifest.xml</a></li><li><a href="#step-4">4. LaunchModel.java</a></li><li><a href="#step-5">5. LaunchResponse.java</a></li><li><a href="#step-6">6. ApiInterface.java — POST, headers and body</a></li><li><a href="#step-7">7. RetrofitClient.java — common class</a></li><li><a href="#step-8">8. SharedPrefManager.java — common class</a></li><li><a href="#step-9">9. Main screen layout</a></li><li><a href="#step-10">10. Item layout</a></li><li><a href="#step-11">11. LaunchAdapter.java — images and item click</a></li><li><a href="#step-12">12. MainActivity.java — POST and automatic pagination</a></li><li><a href="#step-13">13. Detail screen layout</a></li><li><a href="#step-14">14. DetailActivity.java</a></li><li><a href="#step-15">15. Alternative 1 — page and limit in URL</a></li><li><a href="#step-16">16. Alternative 2 — limit and skip / offset</a></li><li><a href="#step-17">17. Alternative 3 — only increasing limit</a></li><li><a href="#step-18">18. Pagination comparison and common end detection</a></li><li><a href="#step-19">19. Manual test checklist</a></li><li><a href="#step-20">20. Interview questions</a></li></ul></nav></div><section class="section" id="step-1"><h2>1. Setup and API</h2><p>Create an Empty Views Activity, Java, package <code>com.example.myapp</code>. Keep generated AppCompat settings. All Java files go under that package, and XML files in <code>res/layout/</code>.</p><p>API: <code>https://api.spacexdata.com/v4/launches/query</code> (POST). This read-only query API returns a paginated list with mission patch image URLs. No authentication required for this route. See <a href="https://github.com/r-spacex/SpaceX-API/blob/master/docs/launches/v4/query.md">endpoint documentation</a> and <a href="https://github.com/r-spacex/SpaceX-API/blob/master/docs/queries.md">pagination documentation</a>.</p><div class="file">Request headers</div><pre><code>Content-Type: application/json
+Accept: application/json</code></pre><div class="file">Request body — page 1</div><pre><code>{
+    <span class="str">&quot;query&quot;</span>: {},
+    <span class="str">&quot;options&quot;</span>: {
+        <span class="str">&quot;page&quot;</span>: <span class="num">1</span>,
+        <span class="str">&quot;limit&quot;</span>: <span class="num">10</span>,
+        <span class="str">&quot;sort&quot;</span>: {
+            <span class="str">&quot;flight_number&quot;</span>: <span class="num">1</span>,
+            <span class="str">&quot;_id&quot;</span>: <span class="num">1</span>
+        }
+    }
+}</code></pre><div class="file">Response — shortened example</div><pre><code>{
+    <span class="str">&quot;docs&quot;</span>: [
+        {
+            <span class="str">&quot;id&quot;</span>: <span class="str">&quot;5eb87cd9ffd86e000604b32a&quot;</span>,
+            <span class="str">&quot;name&quot;</span>: <span class="str">&quot;FalconSat&quot;</span>,
+            <span class="str">&quot;flight_number&quot;</span>: <span class="num">1</span>,
+            <span class="str">&quot;date_utc&quot;</span>: <span class="str">&quot;2006-03-24T22:30:00.000Z&quot;</span>,
+            <span class="str">&quot;success&quot;</span>: <span class="kw">false</span>,
+            <span class="str">&quot;details&quot;</span>: <span class="str">&quot;Launch information&quot;</span>,
+            <span class="str">&quot;links&quot;</span>: {
+                <span class="str">&quot;patch&quot;</span>: {
+                    <span class="str">&quot;small&quot;</span>: <span class="str">&quot;IMAGE_URL&quot;</span>,
+                    <span class="str">&quot;large&quot;</span>: <span class="str">&quot;IMAGE_URL&quot;</span>
+                }
+            }
+        }
+    ],
+    <span class="str">&quot;page&quot;</span>: <span class="num">1</span>,
+    <span class="str">&quot;limit&quot;</span>: <span class="num">10</span>,
+    <span class="str">&quot;totalPages&quot;</span>: <span class="num">20</span>,
+    <span class="str">&quot;hasNextPage&quot;</span>: <span class="kw">true</span>,
+    <span class="str">&quot;nextPage&quot;</span>: <span class="num">2</span>
+}</code></pre><p>Response values and totals above are illustrative, not a live response.</p></section><section class="section" id="step-2"><h2>2. Gradle dependencies</h2><p>Add these to the app module dependencies block and sync. Retrofit handles HTTP, Gson maps JSON, RecyclerView displays rows, and Glide loads images.</p><div class="file">app/build.gradle (Groovy)</div><pre><code>implementation &#x27;com.squareup.retrofit2:retrofit:<span class="num">2</span>.<span class="num">11</span>.<span class="num">0</span>&#x27;
+implementation &#x27;com.squareup.retrofit2:converter-gson:<span class="num">2</span>.<span class="num">11</span>.<span class="num">0</span>&#x27;
+implementation &#x27;androidx.recyclerview:recyclerview:<span class="num">1</span>.<span class="num">3</span>.<span class="num">2</span>&#x27;
+implementation &#x27;com.github.bumptech.glide:glide:<span class="num">4</span>.<span class="num">16</span>.<span class="num">0</span>&#x27;</code></pre><div class="file">app/build.gradle.kts (alternative)</div><pre><code>implementation(<span class="str">&quot;com.squareup.retrofit2:retrofit:2.11.0&quot;</span>)
+implementation(<span class="str">&quot;com.squareup.retrofit2:converter-gson:2.11.0&quot;</span>)
+implementation(<span class="str">&quot;androidx.recyclerview:recyclerview:1.3.2&quot;</span>)
+implementation(<span class="str">&quot;com.github.bumptech.glide:glide:4.16.0&quot;</span>)</code></pre></section><section class="section" id="step-3"><h2>3. AndroidManifest.xml</h2><p>Add internet permission outside application, and DetailActivity inside application. Preserve the generated launcher entry.</p><div class="file">AndroidManifest.xml (permission)</div><pre><code>&lt;uses-permission android:name=<span class="str">&quot;android.permission.INTERNET&quot;</span> /&gt;</code></pre><div class="file">AndroidManifest.xml (activity)</div><pre><code>&lt;activity
+    android:name=<span class="str">&quot;.DetailActivity&quot;</span>
+    android:exported=<span class="str">&quot;false&quot;</span> /&gt;</code></pre></section><section class="section" id="step-4"><h2>4. LaunchModel.java</h2><p>Each field represents one launch. Name and JSON keys match, so Gson maps them automatically. Boolean is nullable because launch status can be unknown. The nested Links and Patch classes map links.patch.small and links.patch.large. Null checks avoid crashing if no image exists.</p><div class="file">LaunchModel.java</div><pre><code><span class="kw">package</span> com.example.myapp;
+
+<span class="kw">public</span> <span class="kw">class</span> LaunchModel {
+
+    String id;
+    String name;
+    <span class="kw">int</span> flight_number;
+    String date_utc;
+    Boolean success;
+    String details;
+    Links links;
+
+    <span class="kw">public</span> String getId() {
+        <span class="kw">return</span> id;
+    }
+
+    <span class="kw">public</span> String getName() {
+        <span class="kw">return</span> name;
+    }
+
+    <span class="kw">public</span> <span class="kw">int</span> getFlightNumber() {
+        <span class="kw">return</span> flight_number;
+    }
+
+    <span class="kw">public</span> String getDate() {
+        <span class="kw">return</span> date_utc;
+    }
+
+    <span class="kw">public</span> Boolean getSuccess() {
+        <span class="kw">return</span> success;
+    }
+
+    <span class="kw">public</span> String getDetails() {
+        <span class="kw">return</span> details;
+    }
+
+    <span class="kw">public</span> String getImage() {
+
+        <span class="kw">if</span> (links != <span class="kw">null</span> &amp;&amp; links.patch != <span class="kw">null</span>) {
+
+            <span class="kw">if</span> (links.patch.small != <span class="kw">null</span>
+                    &amp;&amp; !links.patch.small.isEmpty()) {
+                <span class="kw">return</span> links.patch.small;
+            }
+
+            <span class="kw">return</span> links.patch.large;
+        }
+
+        <span class="kw">return</span> <span class="kw">null</span>;
+    }
+
+    <span class="kw">public</span> <span class="kw">static</span> <span class="kw">class</span> Links {
+        Patch patch;
+    }
+
+    <span class="kw">public</span> <span class="kw">static</span> <span class="kw">class</span> Patch {
+        String small;
+        String large;
+    }
+}</code></pre></section><section class="section" id="step-5"><h2>5. LaunchResponse.java</h2><p>docs is the returned list. page, limit and totalPages describe pagination. hasNextPage tells whether more data exists, and nextPage is an Integer so Gson can preserve null on the final page.</p><div class="file">LaunchResponse.java</div><pre><code><span class="kw">package</span> com.example.myapp;
+
+<span class="kw">import</span> java.util.ArrayList;
+
+<span class="kw">public</span> <span class="kw">class</span> LaunchResponse {
+
+    ArrayList&lt;LaunchModel&gt; docs;
+    <span class="kw">int</span> page;
+    <span class="kw">int</span> limit;
+    <span class="kw">int</span> totalPages;
+    <span class="kw">boolean</span> hasNextPage;
+    Integer nextPage;
+
+    <span class="kw">public</span> ArrayList&lt;LaunchModel&gt; getDocs() {
+        <span class="kw">return</span> docs;
+    }
+
+    <span class="kw">public</span> <span class="kw">int</span> getPage() {
+        <span class="kw">return</span> page;
+    }
+
+    <span class="kw">public</span> <span class="kw">int</span> getLimit() {
+        <span class="kw">return</span> limit;
+    }
+
+    <span class="kw">public</span> <span class="kw">int</span> getTotalPages() {
+        <span class="kw">return</span> totalPages;
+    }
+
+    <span class="kw">public</span> <span class="kw">boolean</span> isHasNextPage() {
+        <span class="kw">return</span> hasNextPage;
+    }
+
+    <span class="kw">public</span> Integer getNextPage() {
+        <span class="kw">return</span> nextPage;
+    }
+}</code></pre></section><section class="section" id="step-6"><h2>6. ApiInterface.java — POST, headers and body</h2><p>@Headers specifies a fixed header. @Header accepts a dynamic header value, @POST defines the endpoint, @Body sends the JSON request. @Query is used in the commented alternative for URL pagination. Only the first method is active for SpaceX; do not uncomment a sample endpoint without adapting the base URL, response model and method call.</p><div class="file">ApiInterface.java</div><pre><code><span class="kw">package</span> com.example.myapp;
+
+<span class="kw">import</span> com.google.gson.JsonObject;
+<span class="kw">import</span> retrofit2.Call;
+<span class="kw">import</span> retrofit2.http.Body;
+<span class="kw">import</span> retrofit2.http.Header;
+<span class="kw">import</span> retrofit2.http.Headers;
+<span class="kw">import</span> retrofit2.http.POST;
+<span class="kw">import</span> retrofit2.http.GET;
+<span class="kw">import</span> retrofit2.http.Query;
+
+<span class="kw">public</span> <span class="kw">interface</span> ApiInterface {
+
+    <span class="comment">// METHOD 1: Active. POST body page/limit.</span>
+    @Headers(<span class="str">&quot;Content-Type: application/json&quot;</span>)
+    @POST(<span class="str">&quot;v4/launches/query&quot;</span>)
+    Call&lt;LaunchResponse&gt; getLaunches(
+            @Header(<span class="str">&quot;Accept&quot;</span>) String accept,
+            @Body JsonObject body
+    );
+
+    <span class="comment">// METHOD 2: Example template for a different API.</span>
+    <span class="comment">// Replace endpoint and response model with actual schema.</span>
+    <span class="comment">/*
+    @Headers(&quot;Content-Type: application/json&quot;)
+    @POST(&quot;products/list&quot;)
+    Call&lt;LaunchResponse&gt; getLaunches(
+            @Header(&quot;Accept&quot;) String accept,
+            @Query(&quot;page&quot;) int page,
+            @Query(&quot;limit&quot;) int limit,
+            @Body JsonObject body
+    );
+    */</span>
+
+    <span class="comment">// METHOD 3: Offset/skip in URL (different API).</span>
+    <span class="comment">// Example: DummyJSON uses ProductResponse, not LaunchResponse.</span>
+    <span class="comment">/*
+    @GET(&quot;products&quot;)
+    Call&lt;ProductResponse&gt; getProducts(
+            @Query(&quot;limit&quot;) int limit,
+            @Query(&quot;skip&quot;) int skip
+    );
+    */</span>
+
+    <span class="comment">// METHOD 4: Only increasing limit (different API).</span>
+    <span class="comment">/*
+    @GET(&quot;products&quot;)
+    Call&lt;ProductResponse&gt; getProducts(
+            @Query(&quot;limit&quot;) int limit
+    );
+    */</span>
+}</code></pre><p>For an API that actually requires a token, add a parameter <code>@Header("Authorization") String token</code> and pass <code>"Bearer " + token</code>. SpaceX query requires no token.</p></section><section class="section" id="step-7"><h2>7. RetrofitClient.java — common class</h2><p>Set the base URL, initialize a shared Retrofit object once, and configure Gson conversion. This simple lazy instance is accessed on the Activity UI thread in the example.</p><div class="file">RetrofitClient.java</div><pre><code><span class="kw">package</span> com.example.myapp;
+
+<span class="kw">import</span> retrofit2.Retrofit;
+<span class="kw">import</span> retrofit2.converter.gson.GsonConverterFactory;
+
+<span class="kw">public</span> <span class="kw">class</span> RetrofitClient {
+
+    <span class="kw">private</span> <span class="kw">static</span> <span class="kw">final</span> String BASE_URL =
+            <span class="str">&quot;https://api.spacexdata.com/&quot;</span>;
+
+    <span class="kw">private</span> <span class="kw">static</span> Retrofit retrofit;
+
+    <span class="kw">public</span> <span class="kw">static</span> Retrofit getClient() {
+
+        <span class="kw">if</span> (retrofit == <span class="kw">null</span>) {
+
+            retrofit = <span class="kw">new</span> Retrofit.Builder()
+                    .baseUrl(BASE_URL)
+                    .addConverterFactory(
+                            GsonConverterFactory.create()
+                    )
+                    .build();
+        }
+
+        <span class="kw">return</span> retrofit;
+    }
+}</code></pre></section><section class="section" id="step-8"><h2>8. SharedPrefManager.java — common class</h2><p>Open the same private preferences file from both activities, store Strings and Integers, and get them using the same keys. Replace null Strings with empty values so missing fields display cleanly. You can reuse the full common class from project 2 as well.</p><div class="file">SharedPrefManager.java</div><pre><code><span class="kw">package</span> com.example.myapp;
+
+<span class="kw">import</span> android.content.Context;
+<span class="kw">import</span> android.content.SharedPreferences;
+
+<span class="kw">public</span> <span class="kw">class</span> SharedPrefManager {
+
+    SharedPreferences preferences;
+
+    <span class="kw">public</span> SharedPrefManager(Context context) {
+
+        preferences = context.getSharedPreferences(
+                <span class="str">&quot;MyPrefs&quot;</span>, Context.MODE_PRIVATE
+        );
+    }
+
+    <span class="kw">public</span> <span class="kw">void</span> setString(String key, String value) {
+
+        preferences.edit()
+                .putString(key, value == <span class="kw">null</span> ? <span class="str">&quot;&quot;</span> : value)
+                .apply();
+    }
+
+    <span class="kw">public</span> String getString(String key) {
+        <span class="kw">return</span> preferences.getString(key, <span class="str">&quot;&quot;</span>);
+    }
+
+    <span class="kw">public</span> <span class="kw">void</span> setInt(String key, <span class="kw">int</span> value) {
+
+        preferences.edit().putInt(key, value).apply();
+    }
+
+    <span class="kw">public</span> <span class="kw">int</span> getInt(String key) {
+        <span class="kw">return</span> preferences.getInt(key, <span class="num">0</span>);
+    }
+}</code></pre></section><section class="section" id="step-9"><h2>9. Main screen layout</h2><p>RecyclerView fills the screen. The bottom progress indicator shows loading; Retry appears only on failures.</p><div class="file">res/layout/activity_main.xml</div><pre><code>&lt;?xml version=<span class="str">&quot;1.0&quot;</span> encoding=<span class="str">&quot;utf-8&quot;</span>?&gt;
+&lt;LinearLayout xmlns:android=<span class="str">&quot;http://schemas.android.com/apk/res/android&quot;</span>
+    android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+    android:layout_height=<span class="str">&quot;match_parent&quot;</span>
+    android:orientation=<span class="str">&quot;vertical&quot;</span>&gt;
+
+    &lt;androidx.recyclerview.widget.RecyclerView
+        android:id=<span class="str">&quot;@+id/recyclerView&quot;</span>
+        android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+        android:layout_height=<span class="str">&quot;0dp&quot;</span>
+        android:layout_weight=<span class="str">&quot;1&quot;</span> /&gt;
+
+    &lt;ProgressBar
+        android:id=<span class="str">&quot;@+id/progressBar&quot;</span>
+        android:layout_width=<span class="str">&quot;wrap_content&quot;</span>
+        android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+        android:layout_gravity=<span class="str">&quot;center&quot;</span>
+        android:visibility=<span class="str">&quot;gone&quot;</span>
+        android:layout_margin=<span class="str">&quot;10dp&quot;</span> /&gt;
+
+    &lt;Button
+        android:id=<span class="str">&quot;@+id/btnRetry&quot;</span>
+        android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+        android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+        android:text=<span class="str">&quot;Retry&quot;</span>
+        android:visibility=<span class="str">&quot;gone&quot;</span> /&gt;
+&lt;/LinearLayout&gt;</code></pre></section><section class="section" id="step-10"><h2>10. Item layout</h2><p>A horizontal row with an 80dp image and a name/flight number. The selectable background provides touch feedback.</p><div class="file">res/layout/item_launch.xml</div><pre><code>&lt;?xml version=<span class="str">&quot;1.0&quot;</span> encoding=<span class="str">&quot;utf-8&quot;</span>?&gt;
+&lt;LinearLayout xmlns:android=<span class="str">&quot;http://schemas.android.com/apk/res/android&quot;</span>
+    android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+    android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+    android:orientation=<span class="str">&quot;horizontal&quot;</span>
+    android:gravity=<span class="str">&quot;center_vertical&quot;</span>
+    android:padding=<span class="str">&quot;12dp&quot;</span>
+    android:background=<span class="str">&quot;?android:attr/selectableItemBackground&quot;</span>&gt;
+
+    &lt;ImageView
+        android:id=<span class="str">&quot;@+id/imgLaunch&quot;</span>
+        android:layout_width=<span class="str">&quot;80dp&quot;</span>
+        android:layout_height=<span class="str">&quot;80dp&quot;</span>
+        android:scaleType=<span class="str">&quot;fitCenter&quot;</span>
+        android:contentDescription=<span class="str">&quot;Launch image&quot;</span> /&gt;
+
+    &lt;LinearLayout
+        android:layout_width=<span class="str">&quot;0dp&quot;</span>
+        android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+        android:layout_weight=<span class="str">&quot;1&quot;</span>
+        android:orientation=<span class="str">&quot;vertical&quot;</span>
+        android:layout_marginStart=<span class="str">&quot;15dp&quot;</span>&gt;
+
+        &lt;TextView
+            android:id=<span class="str">&quot;@+id/txtName&quot;</span>
+            android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+            android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+            android:textSize=<span class="str">&quot;20sp&quot;</span>
+            android:textStyle=<span class="str">&quot;bold&quot;</span> /&gt;
+
+        &lt;TextView
+            android:id=<span class="str">&quot;@+id/txtFlight&quot;</span>
+            android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+            android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+            android:textSize=<span class="str">&quot;16sp&quot;</span> /&gt;
+    &lt;/LinearLayout&gt;
+&lt;/LinearLayout&gt;</code></pre></section><section class="section" id="step-11"><h2>11. LaunchAdapter.java — images and item click</h2><p>Inflate rows with onCreateViewHolder; fill each row using onBindViewHolder. Glide loads the URL with a placeholder and an error image, and its into() request handles recycled targets. The click listener gets the current adapter position and sends the selected model to MainActivity.</p><div class="file">LaunchAdapter.java</div><pre><code><span class="kw">package</span> com.example.myapp;
+
+<span class="kw">import</span> android.view.LayoutInflater;
+<span class="kw">import</span> android.view.View;
+<span class="kw">import</span> android.view.ViewGroup;
+<span class="kw">import</span> android.widget.ImageView;
+<span class="kw">import</span> android.widget.TextView;
+<span class="kw">import</span> androidx.annotation.NonNull;
+<span class="kw">import</span> androidx.recyclerview.widget.RecyclerView;
+<span class="kw">import</span> com.bumptech.glide.Glide;
+<span class="kw">import</span> java.util.ArrayList;
+
+<span class="kw">public</span> <span class="kw">class</span> LaunchAdapter
+        <span class="kw">extends</span> RecyclerView.Adapter&lt;LaunchAdapter.MyHolder&gt; {
+
+    ArrayList&lt;LaunchModel&gt; list;
+    OnItemClickListener listener;
+
+    <span class="kw">public</span> <span class="kw">interface</span> OnItemClickListener {
+        <span class="kw">void</span> onItemClick(LaunchModel model);
+    }
+
+    <span class="kw">public</span> LaunchAdapter(
+            ArrayList&lt;LaunchModel&gt; list,
+            OnItemClickListener listener
+    ) {
+        <span class="kw">this</span>.list = list;
+        <span class="kw">this</span>.listener = listener;
+    }
+
+    @NonNull
+    @Override
+    <span class="kw">public</span> MyHolder onCreateViewHolder(
+            @NonNull ViewGroup parent, <span class="kw">int</span> viewType
+    ) {
+        View view = LayoutInflater.from(parent.getContext())
+                .inflate(R.layout.item_launch, parent, <span class="kw">false</span>);
+        <span class="kw">return</span> <span class="kw">new</span> MyHolder(view);
+    }
+
+    @Override
+    <span class="kw">public</span> <span class="kw">void</span> onBindViewHolder(
+            @NonNull MyHolder holder, <span class="kw">int</span> position
+    ) {
+        LaunchModel model = list.get(position);
+
+        holder.txtName.setText(model.getName());
+        holder.txtFlight.setText(
+                <span class="str">&quot;Flight No: &quot;</span> + model.getFlightNumber()
+        );
+
+        <span class="comment">// Load image from API URL.</span>
+        Glide.with(holder.itemView)
+                .load(model.getImage())
+                .placeholder(android.R.drawable.ic_menu_gallery)
+                .error(android.R.drawable.ic_menu_report_image)
+                .into(holder.imgLaunch);
+
+        holder.itemView.setOnClickListener(v -&gt; {
+            <span class="kw">int</span> currentPosition = holder.getBindingAdapterPosition();
+
+            <span class="kw">if</span> (currentPosition != RecyclerView.NO_POSITION) {
+                listener.onItemClick(list.get(currentPosition));
+            }
+        });
+    }
+
+    @Override
+    <span class="kw">public</span> <span class="kw">int</span> getItemCount() {
+        <span class="kw">return</span> list.size();
+    }
+
+    <span class="kw">public</span> <span class="kw">class</span> MyHolder <span class="kw">extends</span> RecyclerView.ViewHolder {
+
+        ImageView imgLaunch;
+        TextView txtName, txtFlight;
+
+        <span class="kw">public</span> MyHolder(@NonNull View itemView) {
+            <span class="kw">super</span>(itemView);
+            imgLaunch = itemView.findViewById(R.id.imgLaunch);
+            txtName = itemView.findViewById(R.id.txtName);
+            txtFlight = itemView.findViewById(R.id.txtFlight);
+        }
+    }
+}</code></pre></section><section class="section" id="step-12"><h2>12. MainActivity.java — POST and automatic pagination</h2><p>The active implementation uses page and limit in the POST body. A common loadData() method handles all requests, appends results, and advances only after success. Scroll to the last item to load the next page; isLoading prevents duplicate calls. A consistent sort order stabilizes the page results.</p><div class="file">MainActivity.java</div><pre><code><span class="kw">package</span> com.example.myapp;
+
+<span class="kw">import</span> android.content.Intent;
+<span class="kw">import</span> android.os.Bundle;
+<span class="kw">import</span> android.view.View;
+<span class="kw">import</span> android.widget.Button;
+<span class="kw">import</span> android.widget.ProgressBar;
+<span class="kw">import</span> android.widget.Toast;
+<span class="kw">import</span> androidx.annotation.NonNull;
+<span class="kw">import</span> androidx.appcompat.app.AppCompatActivity;
+<span class="kw">import</span> androidx.recyclerview.widget.LinearLayoutManager;
+<span class="kw">import</span> androidx.recyclerview.widget.RecyclerView;
+<span class="kw">import</span> com.google.gson.JsonObject;
+<span class="kw">import</span> java.util.ArrayList;
+<span class="kw">import</span> retrofit2.Call;
+<span class="kw">import</span> retrofit2.Callback;
+<span class="kw">import</span> retrofit2.Response;
+
+<span class="kw">public</span> <span class="kw">class</span> MainActivity <span class="kw">extends</span> AppCompatActivity {
+
+    RecyclerView recyclerView;
+    ProgressBar progressBar;
+    Button btnRetry;
+    LinearLayoutManager layoutManager;
+
+    ArrayList&lt;LaunchModel&gt; list = <span class="kw">new</span> ArrayList&lt;&gt;();
+    LaunchAdapter adapter;
+    SharedPrefManager pref;
+    ApiInterface apiInterface;
+    Call&lt;LaunchResponse&gt; apiCall;
+
+    <span class="comment">// Active: page/limit in body.</span>
+    <span class="kw">int</span> page = <span class="num">1</span>;
+    <span class="kw">int</span> limit = <span class="num">10</span>;
+
+    <span class="comment">// Alternative variables (uncomment only if using the matching method):</span>
+    <span class="comment">// int skip = 0;</span>
+    <span class="comment">// int increment = 10;</span>
+
+    <span class="kw">boolean</span> isLoading = <span class="kw">false</span>;
+    <span class="kw">boolean</span> hasNextPage = <span class="kw">true</span>;
+
+    @Override
+    <span class="kw">protected</span> <span class="kw">void</span> onCreate(Bundle savedInstanceState) {
+
+        <span class="kw">super</span>.onCreate(savedInstanceState);
+        setContentView(R.layout.activity_main);
+
+        recyclerView = findViewById(R.id.recyclerView);
+        progressBar = findViewById(R.id.progressBar);
+        btnRetry = findViewById(R.id.btnRetry);
+
+        pref = <span class="kw">new</span> SharedPrefManager(<span class="kw">this</span>);
+
+        apiInterface = RetrofitClient.getClient()
+                .create(ApiInterface.<span class="kw">class</span>);
+
+        layoutManager = <span class="kw">new</span> LinearLayoutManager(<span class="kw">this</span>);
+        recyclerView.setLayoutManager(layoutManager);
+
+        adapter = <span class="kw">new</span> LaunchAdapter(list, model -&gt; {
+
+            <span class="comment">// Save selected item, including image URL.</span>
+            pref.setString(<span class="str">&quot;id&quot;</span>, model.getId());
+            pref.setString(<span class="str">&quot;name&quot;</span>, model.getName());
+            pref.setInt(<span class="str">&quot;flight&quot;</span>, model.getFlightNumber());
+            pref.setString(<span class="str">&quot;date&quot;</span>, model.getDate());
+            pref.setString(<span class="str">&quot;details&quot;</span>, model.getDetails());
+            pref.setString(<span class="str">&quot;image&quot;</span>, model.getImage());
+
+            Boolean success = model.getSuccess();
+            String status;
+
+            <span class="kw">if</span> (success == <span class="kw">null</span>) {
+                status = <span class="str">&quot;Unknown&quot;</span>;
+            } <span class="kw">else</span> <span class="kw">if</span> (success) {
+                status = <span class="str">&quot;Success&quot;</span>;
+            } <span class="kw">else</span> {
+                status = <span class="str">&quot;Failed&quot;</span>;
+            }
+
+            pref.setString(<span class="str">&quot;status&quot;</span>, status);
+
+            Intent intent = <span class="kw">new</span> Intent(
+                    MainActivity.<span class="kw">this</span>, DetailActivity.<span class="kw">class</span>
+            );
+            startActivity(intent);
+        });
+
+        recyclerView.setAdapter(adapter);
+
+        <span class="comment">// Retry the same page on failure.</span>
+        btnRetry.setOnClickListener(v -&gt; loadData());
+
+        recyclerView.addOnScrollListener(
+                <span class="kw">new</span> RecyclerView.OnScrollListener() {
+
+            @Override
+            <span class="kw">public</span> <span class="kw">void</span> onScrolled(
+                    @NonNull RecyclerView recyclerView,
+                    <span class="kw">int</span> dx, <span class="kw">int</span> dy
+            ) {
+                <span class="kw">super</span>.onScrolled(recyclerView, dx, dy);
+
+                <span class="kw">if</span> (dy &gt; <span class="num">0</span>) {
+
+                    <span class="kw">int</span> totalItemCount =
+                            layoutManager.getItemCount();
+
+                    <span class="kw">int</span> lastVisiblePosition = layoutManager
+                            .findLastVisibleItemPosition();
+
+                    <span class="kw">if</span> (!isLoading
+                            &amp;&amp; hasNextPage
+                            &amp;&amp; totalItemCount &gt; <span class="num">0</span>
+                            &amp;&amp; btnRetry.getVisibility() != View.VISIBLE
+                            &amp;&amp; lastVisiblePosition &gt;= totalItemCount - <span class="num">1</span>) {
+
+                        loadData();
+                    }
+                }
+            }
+        });
+
+        loadData();
+    }
+
+    <span class="kw">private</span> <span class="kw">void</span> loadData() {
+
+        <span class="kw">if</span> (isLoading || !hasNextPage) {
+            <span class="kw">return</span>;
+        }
+
+        isLoading = <span class="kw">true</span>;
+        progressBar.setVisibility(View.VISIBLE);
+        btnRetry.setVisibility(View.GONE);
+
+        <span class="comment">// Create JSON body for POST.</span>
+        JsonObject query = <span class="kw">new</span> JsonObject();
+        JsonObject options = <span class="kw">new</span> JsonObject();
+
+        <span class="comment">// METHOD 1: active page and limit in body.</span>
+        options.addProperty(<span class="str">&quot;page&quot;</span>, page);
+        options.addProperty(<span class="str">&quot;limit&quot;</span>, limit);
+
+        <span class="comment">// SpaceX offset alternative:</span>
+        <span class="comment">// Remove the page line above, uncomment skip declaration,</span>
+        <span class="comment">// then uncomment this line (do not send both):</span>
+        <span class="comment">// options.addProperty(&quot;offset&quot;, skip);</span>
+
+        JsonObject sort = <span class="kw">new</span> JsonObject();
+        sort.addProperty(<span class="str">&quot;flight_number&quot;</span>, <span class="num">1</span>);
+        sort.addProperty(<span class="str">&quot;_id&quot;</span>, <span class="num">1</span>);
+        options.add(<span class="str">&quot;sort&quot;</span>, sort);
+
+        JsonObject body = <span class="kw">new</span> JsonObject();
+        body.add(<span class="str">&quot;query&quot;</span>, query);
+        body.add(<span class="str">&quot;options&quot;</span>, options);
+
+        <span class="comment">// Active method: dynamic Accept header + body.</span>
+        apiCall = apiInterface.getLaunches(<span class="str">&quot;application/json&quot;</span>, body);
+
+        <span class="comment">// Other API template: page/limit in URL.</span>
+        <span class="comment">// Requires different endpoint, body and response schema.</span>
+        <span class="comment">// apiCall = apiInterface.getLaunches(</span>
+        <span class="comment">//         &quot;application/json&quot;, page, limit, body);</span>
+
+        <span class="comment">// Other API template: limit + skip, or limit only.</span>
+        <span class="comment">// Change API, models and callback&#x27;s generic response type.</span>
+        <span class="comment">// productCall = apiInterface.getProducts(limit, skip);</span>
+        <span class="comment">// productCall = apiInterface.getProducts(limit);</span>
+
+        apiCall.enqueue(<span class="kw">new</span> Callback&lt;LaunchResponse&gt;() {
+
+            @Override
+            <span class="kw">public</span> <span class="kw">void</span> onResponse(
+                    Call&lt;LaunchResponse&gt; call,
+                    Response&lt;LaunchResponse&gt; response
+            ) {
+
+                <span class="kw">if</span> (isDestroyed()) {
+                    <span class="kw">return</span>;
+                }
+
+                progressBar.setVisibility(View.GONE);
+                isLoading = <span class="kw">false</span>;
+
+                <span class="kw">if</span> (response.isSuccessful()
+                        &amp;&amp; response.body() != <span class="kw">null</span>
+                        &amp;&amp; response.body().getDocs() != <span class="kw">null</span>) {
+
+                    LaunchResponse data = response.body();
+
+                    <span class="comment">// Append next batch; do NOT clear existing data.</span>
+                    <span class="kw">int</span> oldSize = list.size();
+                    list.addAll(data.getDocs());
+                    <span class="kw">int</span> newItems = list.size() - oldSize;
+
+                    <span class="kw">if</span> (newItems &gt; <span class="num">0</span>) {
+                        adapter.notifyItemRangeInserted(oldSize, newItems);
+                    }
+
+                    <span class="comment">// Active: use server-provided next-page metadata.</span>
+                    Integer nextPage = data.getNextPage();
+
+                    hasNextPage = data.isHasNextPage()
+                            &amp;&amp; nextPage != <span class="kw">null</span>
+                            &amp;&amp; nextPage &gt; page
+                            &amp;&amp; newItems &gt; <span class="num">0</span>;
+
+                    <span class="kw">if</span> (hasNextPage) {
+                        page = nextPage;
+                    }
+
+                    <span class="comment">// Offset alternative for same SpaceX API:</span>
+                    <span class="comment">// Replace the next-page block above with:</span>
+                    <span class="comment">// skip += newItems;</span>
+                    <span class="comment">// hasNextPage = data.isHasNextPage()</span>
+                    <span class="comment">//         &amp;&amp; newItems &gt; 0;</span>
+
+                    <span class="comment">// Generic page URL alternative with no metadata:</span>
+                    <span class="comment">// hasNextPage = newItems &gt;= limit;</span>
+                    <span class="comment">// if (hasNextPage) page++;</span>
+
+                    <span class="comment">// Load more if first batches do not fill screen.</span>
+                    recyclerView.post(() -&gt; {
+                        <span class="kw">if</span> (!isDestroyed()
+                                &amp;&amp; hasNextPage
+                                &amp;&amp; !isLoading
+                                &amp;&amp; btnRetry.getVisibility() != View.VISIBLE
+                                &amp;&amp; !recyclerView.canScrollVertically(<span class="num">1</span>)
+                                &amp;&amp; !recyclerView.canScrollVertically(-<span class="num">1</span>)) {
+
+                            loadData();
+                        }
+                    });
+
+                } <span class="kw">else</span> {
+
+                    btnRetry.setVisibility(View.VISIBLE);
+                    Toast.makeText(
+                            MainActivity.<span class="kw">this</span>,
+                            <span class="str">&quot;API Error: &quot;</span> + response.code(),
+                            Toast.LENGTH_SHORT
+                    ).show();
+                }
+            }
+
+            @Override
+            <span class="kw">public</span> <span class="kw">void</span> onFailure(
+                    Call&lt;LaunchResponse&gt; call, Throwable t
+            ) {
+                <span class="kw">if</span> (call.isCanceled() || isDestroyed()) {
+                    <span class="kw">return</span>;
+                }
+
+                isLoading = <span class="kw">false</span>;
+                progressBar.setVisibility(View.GONE);
+                btnRetry.setVisibility(View.VISIBLE);
+
+                Toast.makeText(
+                        MainActivity.<span class="kw">this</span>,
+                        <span class="str">&quot;Unable to load data&quot;</span>,
+                        Toast.LENGTH_SHORT
+                ).show();
+            }
+        });
+    }
+
+    @Override
+    <span class="kw">protected</span> <span class="kw">void</span> onDestroy() {
+        <span class="kw">if</span> (apiCall != <span class="kw">null</span>) {
+            apiCall.cancel();
+        }
+        <span class="kw">super</span>.onDestroy();
+    }
+}</code></pre><h3>Important lines</h3><ul><li>page=1 starts pagination; limit=10 requests ten records per call.</li><li>isLoading prevents simultaneous requests. hasNextPage stops pagination.</li><li>getItemCount() gives total loaded items. findLastVisibleItemPosition() detects the last visible row. Since positions start at zero, the final row is totalItemCount - 1.</li><li>JsonObject.addProperty adds a number or string; add inserts a nested JSON object. The original POST API uses options.page and options.limit.</li><li>enqueue() executes asynchronously. onResponse checks HTTP success and body; onFailure handles network/response conversion errors.</li><li>list.addAll() adds later pages; notifyItemRangeInserted(oldSize,newItems) refreshes precisely the newly added range.</li><li>Change the page only after a successful response. Retry retains the failed page.</li><li>If the returned page is empty or nextPage is invalid, stop. The post callback fills a screen that cannot yet scroll.</li><li>Cancel the outstanding request when Activity is destroyed.</li></ul></section><section class="section" id="step-13"><h2>13. Detail screen layout</h2><p>A ScrollView allows a long description to scroll. ImageView displays the mission patch, followed by name, flight number, date, status and details.</p><div class="file">res/layout/activity_detail.xml</div><pre><code>&lt;?xml version=<span class="str">&quot;1.0&quot;</span> encoding=<span class="str">&quot;utf-8&quot;</span>?&gt;
+&lt;ScrollView xmlns:android=<span class="str">&quot;http://schemas.android.com/apk/res/android&quot;</span>
+    android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+    android:layout_height=<span class="str">&quot;match_parent&quot;</span>&gt;
+
+    &lt;LinearLayout
+        android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+        android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+        android:orientation=<span class="str">&quot;vertical&quot;</span>
+        android:padding=<span class="str">&quot;20dp&quot;</span>&gt;
+
+        &lt;ImageView
+            android:id=<span class="str">&quot;@+id/imgLaunch&quot;</span>
+            android:layout_width=<span class="str">&quot;180dp&quot;</span>
+            android:layout_height=<span class="str">&quot;180dp&quot;</span>
+            android:layout_gravity=<span class="str">&quot;center&quot;</span>
+            android:scaleType=<span class="str">&quot;fitCenter&quot;</span>
+            android:contentDescription=<span class="str">&quot;Launch image&quot;</span> /&gt;
+
+        &lt;TextView
+            android:id=<span class="str">&quot;@+id/txtName&quot;</span>
+            android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+            android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+            android:textSize=<span class="str">&quot;25sp&quot;</span>
+            android:textStyle=<span class="str">&quot;bold&quot;</span>
+            android:layout_marginTop=<span class="str">&quot;15dp&quot;</span> /&gt;
+
+        &lt;TextView
+            android:id=<span class="str">&quot;@+id/txtFlight&quot;</span>
+            android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+            android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+            android:textSize=<span class="str">&quot;18sp&quot;</span>
+            android:layout_marginTop=<span class="str">&quot;10dp&quot;</span> /&gt;
+
+        &lt;TextView
+            android:id=<span class="str">&quot;@+id/txtDate&quot;</span>
+            android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+            android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+            android:textSize=<span class="str">&quot;18sp&quot;</span>
+            android:layout_marginTop=<span class="str">&quot;10dp&quot;</span> /&gt;
+
+        &lt;TextView
+            android:id=<span class="str">&quot;@+id/txtStatus&quot;</span>
+            android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+            android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+            android:textSize=<span class="str">&quot;18sp&quot;</span>
+            android:layout_marginTop=<span class="str">&quot;10dp&quot;</span> /&gt;
+
+        &lt;TextView
+            android:id=<span class="str">&quot;@+id/txtDetails&quot;</span>
+            android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+            android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+            android:textSize=<span class="str">&quot;16sp&quot;</span>
+            android:layout_marginTop=<span class="str">&quot;15dp&quot;</span> /&gt;
+    &lt;/LinearLayout&gt;
+&lt;/ScrollView&gt;</code></pre></section><section class="section" id="step-14"><h2>14. DetailActivity.java</h2><p>Read the values saved by MainActivity using the same keys and common preferences class. Glide displays the saved URL. No second API request is needed.</p><div class="file">DetailActivity.java</div><pre><code><span class="kw">package</span> com.example.myapp;
+
+<span class="kw">import</span> android.os.Bundle;
+<span class="kw">import</span> android.widget.ImageView;
+<span class="kw">import</span> android.widget.TextView;
+<span class="kw">import</span> androidx.appcompat.app.AppCompatActivity;
+<span class="kw">import</span> com.bumptech.glide.Glide;
+
+<span class="kw">public</span> <span class="kw">class</span> DetailActivity <span class="kw">extends</span> AppCompatActivity {
+
+    ImageView imgLaunch;
+    TextView txtName, txtFlight, txtDate, txtStatus, txtDetails;
+    SharedPrefManager pref;
+
+    @Override
+    <span class="kw">protected</span> <span class="kw">void</span> onCreate(Bundle savedInstanceState) {
+
+        <span class="kw">super</span>.onCreate(savedInstanceState);
+        setContentView(R.layout.activity_detail);
+
+        imgLaunch = findViewById(R.id.imgLaunch);
+        txtName = findViewById(R.id.txtName);
+        txtFlight = findViewById(R.id.txtFlight);
+        txtDate = findViewById(R.id.txtDate);
+        txtStatus = findViewById(R.id.txtStatus);
+        txtDetails = findViewById(R.id.txtDetails);
+
+        pref = <span class="kw">new</span> SharedPrefManager(<span class="kw">this</span>);
+
+        String name = pref.getString(<span class="str">&quot;name&quot;</span>);
+        <span class="kw">int</span> flight = pref.getInt(<span class="str">&quot;flight&quot;</span>);
+        String date = pref.getString(<span class="str">&quot;date&quot;</span>);
+        String status = pref.getString(<span class="str">&quot;status&quot;</span>);
+        String details = pref.getString(<span class="str">&quot;details&quot;</span>);
+        String image = pref.getString(<span class="str">&quot;image&quot;</span>);
+
+        txtName.setText(name);
+        txtFlight.setText(<span class="str">&quot;Flight Number: &quot;</span> + flight);
+        txtDate.setText(<span class="str">&quot;Date: &quot;</span> + date);
+        txtStatus.setText(<span class="str">&quot;Status: &quot;</span> + status);
+
+        <span class="kw">if</span> (details.isEmpty()) {
+            txtDetails.setText(<span class="str">&quot;No details available&quot;</span>);
+        } <span class="kw">else</span> {
+            txtDetails.setText(details);
+        }
+
+        Glide.with(<span class="kw">this</span>)
+                .load(image)
+                .placeholder(android.R.drawable.ic_menu_gallery)
+                .error(android.R.drawable.ic_menu_report_image)
+                .into(imgLaunch);
+    }
+}</code></pre></section><section class="section" id="step-15"><h2>15. Alternative 1 — page and limit in URL</h2><p class="note">Example template only: this is for a backend that accepts page/limit URL query parameters. It does not work against the SpaceX endpoint just by replacing the body. Adjust RetrofitClient base URL, endpoint, body fields, response classes and callback types to the real API.</p><p>Examples: <code>products/list?page=1&amp;limit=10</code>, then page=2, then page=3.</p><div class="file">ApiInterface.java (alternative method, commented)</div><pre><code><span class="comment">/*
+@Headers(&quot;Content-Type: application/json&quot;)
+@POST(&quot;products/list&quot;)
+Call&lt;LaunchResponse&gt; getLaunches(
+        @Header(&quot;Accept&quot;) String accept,
+        @Query(&quot;page&quot;) int page,
+        @Query(&quot;limit&quot;) int limit,
+        @Body JsonObject body
+);
+*/</span></code></pre><div class="file">MainActivity.java (alternative request and update)</div><pre><code><span class="comment">// int page = 1;</span>
+<span class="comment">// int limit = 10;</span>
+
+<span class="comment">/*
+JsonObject body = new JsonObject();
+body.addProperty(&quot;category&quot;, &quot;electronics&quot;);
+
+apiCall = apiInterface.getLaunches(
+        &quot;application/json&quot;, page, limit, body
+);
+
+// Inside a successful response, if no pagination metadata:
+int newItems = data.getDocs().size();
+int oldSize = list.size();
+list.addAll(data.getDocs());
+adapter.notifyItemRangeInserted(oldSize, newItems);
+
+// Only if server guarantees all intermediate pages are full.
+hasNextPage = newItems &gt;= limit;
+if (hasNextPage) {
+    page++;
+}
+*/</span></code></pre><p>Prefer actual server metadata such as hasNextPage, nextPage or totalPages. If no metadata is provided, a short page can signal end only if the API guarantees that intermediate pages are full.</p></section><section class="section" id="step-16"><h2>16. Alternative 2 — limit and skip / offset</h2><p>For limit=10, use skip=0, then 10, then 20. Skip counts records, not pages. For the current SpaceX API you can use offset in the POST options instead of page; the same model, adapter and endpoint continue to work.</p><div class="file">SpaceX MainActivity.java (commented changes)</div><pre><code><span class="comment">// Add variable:</span>
+<span class="comment">// int skip = 0;</span>
+
+<span class="comment">// Remove options.addProperty(&quot;page&quot;, page).</span>
+<span class="comment">// options.addProperty(&quot;offset&quot;, skip);</span>
+<span class="comment">// options.addProperty(&quot;limit&quot;, limit);</span>
+
+<span class="comment">// After successful response and appending newItems,</span>
+<span class="comment">// replace the active page-update block:</span>
+<span class="comment">// skip += newItems;</span>
+<span class="comment">// hasNextPage = data.isHasNextPage() &amp;&amp; newItems &gt; 0;</span></code></pre><h3>Actual alternative API: DummyJSON</h3><p>DummyJSON GET products supports limit and skip in the URL. See <a href="https://dummyjson.com/docs/products">products documentation</a>. Change the base URL to https://dummyjson.com/ and use new response and item models.</p><div class="file">ProductModel.java (alternative)</div><pre><code><span class="comment">/*
+package com.example.myapp;
+
+public class ProductModel {
+    int id;
+    String title;
+    String description;
+    String thumbnail;
+}
+*/</span></code></pre><div class="file">ProductResponse.java (alternative)</div><pre><code><span class="comment">/*
+package com.example.myapp;
+
+import java.util.ArrayList;
+
+public class ProductResponse {
+    ArrayList&lt;ProductModel&gt; products;
+    int total;
+
+    public ArrayList&lt;ProductModel&gt; getProducts() {
+        return products;
+    }
+
+    public int getTotal() {
+        return total;
+    }
+}
+*/</span></code></pre><div class="file">ApiInterface.java (alternative)</div><pre><code><span class="comment">/*
+@GET(&quot;products&quot;)
+Call&lt;ProductResponse&gt; getProducts(
+        @Query(&quot;limit&quot;) int limit,
+        @Query(&quot;skip&quot;) int skip
+);
+*/</span></code></pre><div class="file">MainActivity.java (alternative request and success block)</div><pre><code><span class="comment">// int limit = 10;</span>
+<span class="comment">// int skip = 0;</span>
+<span class="comment">// ArrayList&lt;ProductModel&gt; list = new ArrayList&lt;&gt;();</span>
+<span class="comment">// Call&lt;ProductResponse&gt; productCall;</span>
+
+<span class="comment">/*
+// Change BASE_URL and adapt adapter to ProductModel,
+// including thumbnail for Glide and title for name.
+
+productCall = apiInterface.getProducts(limit, skip);
+
+// In a successful, non-null ProductResponse callback:
+int oldSize = list.size();
+int newItems = response.body().getProducts().size();
+
+list.addAll(response.body().getProducts());
+adapter.notifyItemRangeInserted(oldSize, newItems);
+
+skip += newItems;
+
+hasNextPage = newItems &gt; 0
+        &amp;&amp; skip &lt; response.body().getTotal();
+*/</span></code></pre><p>Keep the same scroll listener and retry/loading guards. Adjust the detail fields and adapter to the product schema.</p></section><section class="section" id="step-17"><h2>17. Alternative 3 — only increasing limit</h2><p>If a backend supports limit but no page, skip, offset or cursor, and permits a larger limit, request 10, then 20, then 30. This returns old records too, so replace the full list instead of appending. True pagination is impossible if the server provides only a fixed maximum and no way to request other data.</p><div class="file">ApiInterface.java (alternative)</div><pre><code><span class="comment">/*
+@GET(&quot;products&quot;)
+Call&lt;ProductResponse&gt; getProducts(
+        @Query(&quot;limit&quot;) int limit
+);
+*/</span></code></pre><div class="file">MainActivity.java (alternative)</div><pre><code><span class="comment">// int limit = 10;</span>
+<span class="comment">// int increment = 10;</span>
+
+<span class="comment">/*
+// Adapt the base URL, model, adapter and callback as above.
+productCall = apiInterface.getProducts(limit);
+
+// In a successful, non-null ProductResponse callback:
+int oldSize = list.size();
+int receivedSize = response.body().getProducts().size();
+
+// Replace, because response includes prior items.
+list.clear();
+list.addAll(response.body().getProducts());
+adapter.notifyDataSetChanged();
+
+if (receivedSize &lt; limit
+        || receivedSize &lt;= oldSize
+        || receivedSize &gt;= response.body().getTotal()) {
+    hasNextPage = false;
+} else {
+    limit += increment;
+}
+*/</span></code></pre><p>Use returned total when reliable. Increasing-limit mode downloads more data than proper page/skip pagination. If no total is provided, remove the total check and use the size/no-progress safeguards.</p></section><section class="section" id="step-18"><h2>18. Pagination comparison and common end detection</h2><table style="width:100%;border-collapse:collapse"><thead><tr><th align="left">Method</th><th align="left">Requests (batch 10)</th><th align="left">Update list</th></tr></thead><tbody><tr><td>Page in body</td><td>page 1, 2, 3</td><td>Append</td></tr><tr><td>Page in URL</td><td>?page=1&amp;limit=10, page=2...</td><td>Append</td></tr><tr><td>Offset / skip</td><td>skip 0, 10, 20</td><td>Append</td></tr><tr><td>Increasing limit</td><td>limit 10, 20, 30</td><td>Replace</td></tr></tbody></table><p>The same end-of-list detection works for all methods. The request parameters and success update logic differ.</p><div class="file">Common scroll listener (reference)</div><pre><code>recyclerView.addOnScrollListener(<span class="kw">new</span> RecyclerView.OnScrollListener() {
+    @Override
+    <span class="kw">public</span> <span class="kw">void</span> onScrolled(
+            @NonNull RecyclerView recyclerView, <span class="kw">int</span> dx, <span class="kw">int</span> dy
+    ) {
+        <span class="kw">super</span>.onScrolled(recyclerView, dx, dy);
+        <span class="kw">if</span> (dy &gt; <span class="num">0</span>) {
+            <span class="kw">int</span> total = layoutManager.getItemCount();
+            <span class="kw">int</span> last = layoutManager.findLastVisibleItemPosition();
+            <span class="kw">if</span> (!isLoading &amp;&amp; hasNextPage &amp;&amp; total &gt; <span class="num">0</span>
+                    &amp;&amp; btnRetry.getVisibility() != View.VISIBLE
+                    &amp;&amp; last &gt;= total - <span class="num">1</span>) {
+                loadData();
+            }
+        }
+    }
+});</code></pre></section><section class="section" id="step-19"><h2>19. Manual test checklist</h2><ol><li>Launch with internet and verify that the first 10 items and their available images appear.</li><li>Scroll to the last row. Verify the next 10 items are appended, not replaced.</li><li>Scroll rapidly; ensure only one request is running at a time.</li><li>Tap a row from a later page and verify the displayed detail image, name, flight, date, status and details.</li><li>Turn off internet before loading a next page; verify loading ends and Retry appears. Restore internet, tap Retry and verify the same request resumes.</li><li>Continue until the final page; verify loading stops.</li><li>Verify a missing photo or failed image shows fallback and a null description displays No details available.</li></ol><p class="note">Reference code only: documented API structure was reviewed, but no live POST request or Android build/device test has been performed. Alternative URL pagination methods require matching backend and model classes. SharedPreferences is used to practice the common class; prefer Intent extras or Parcelable for temporary item navigation in production.</p></section><section class="section" id="step-20"><h2>20. Interview questions</h2><dl><dt><strong>GET vs POST?</strong></dt><dd>GET retrieves resources; POST sends data for processing, including queries.</dd><dt><strong>@Header vs @Headers?</strong></dt><dd>Dynamic parameter versus fixed header annotation.</dd><dt><strong>@Body and @Query?</strong></dt><dd>Request body versus URL parameter.</dd><dt><strong>Why isLoading?</strong></dt><dd>Prevent simultaneous repeated API calls.</dd><dt><strong>Why addAll instead of clear?</strong></dt><dd>Append new pages without removing old results; increasing-limit responses are the exception.</dd><dt><strong>Why notifyItemRangeInserted?</strong></dt><dd>Notify RecyclerView only of the newly inserted range.</dd><dt><strong>Glide?</strong></dt><dd>Asynchronous image loading, caching and display. Placeholder while loading; error image for failures.</dd><dt><strong>When stop pagination?</strong></dt><dd>Use server metadata or the endpoint's documented end condition. Do not keep requesting an empty or non-advancing page.</dd></dl></section><a class="back" href="../index.html">← All projects</a></main></body></html>
