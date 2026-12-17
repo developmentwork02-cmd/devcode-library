@@ -1,0 +1,176 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>SharedPreferences | DevCode Library</title><link rel="stylesheet" href="../style.css"></head><body><header><div class="wrap"><a class="brand" href="../index.html">DevCode Library</a></div></header><main class="wrap"><a class="back" href="../index.html">← All projects</a><h1>SharedPreferences — Common Class</h1><section class="section" id="step-1"><h2>1. Create Android project</h2><p>Select Empty Views Activity, Java, package <code>com.example.sharedprefdemo</code>. Keep generated AppCompat setup. No additional dependencies or permissions are needed for SharedPreferences.</p><p>Create the two Java classes under your package and replace the existing activity layout. If your package is different, update both package lines.</p></section><section class="section" id="step-2"><h2>2. Create global/common class</h2><p>Create a Java class named <code>SharedPrefManager</code>. Every Activity can create an instance of this class and access the same preference file.</p><div class="file">SharedPrefManager.java</div><pre><code><span class="kw">package</span> com.example.sharedprefdemo;
+
+<span class="kw">import</span> android.content.Context;
+<span class="kw">import</span> android.content.SharedPreferences;
+<span class="kw">import</span> java.util.HashSet;
+<span class="kw">import</span> java.util.Set;
+
+<span class="kw">public</span> <span class="kw">class</span> SharedPrefManager {
+
+    <span class="comment">// Holds the common preferences file.</span>
+    <span class="kw">private</span> <span class="kw">final</span> SharedPreferences preferences;
+
+    <span class="kw">public</span> SharedPrefManager(Context context) {
+        <span class="comment">// Open the same private file from any Activity.</span>
+        preferences = context.getSharedPreferences(
+                <span class="str">&quot;MyPreferences&quot;</span>, Context.MODE_PRIVATE);
+    }
+
+    <span class="comment">// STRING: name, email, mobile number.</span>
+    <span class="kw">public</span> <span class="kw">void</span> setString(String key, String value) {
+        preferences.edit().putString(key, value).apply();
+    }
+
+    <span class="kw">public</span> String getString(String key, String defaultValue) {
+        <span class="kw">return</span> preferences.getString(key, defaultValue);
+    }
+
+    <span class="comment">// INT: age, counter, quantity.</span>
+    <span class="kw">public</span> <span class="kw">void</span> setInt(String key, <span class="kw">int</span> value) {
+        preferences.edit().putInt(key, value).apply();
+    }
+
+    <span class="kw">public</span> <span class="kw">int</span> getInt(String key, <span class="kw">int</span> defaultValue) {
+        <span class="kw">return</span> preferences.getInt(key, defaultValue);
+    }
+
+    <span class="comment">// LONG: timestamp or large whole number.</span>
+    <span class="kw">public</span> <span class="kw">void</span> setLong(String key, <span class="kw">long</span> value) {
+        preferences.edit().putLong(key, value).apply();
+    }
+
+    <span class="kw">public</span> <span class="kw">long</span> getLong(String key, <span class="kw">long</span> defaultValue) {
+        <span class="kw">return</span> preferences.getLong(key, defaultValue);
+    }
+
+    <span class="comment">// FLOAT: rating, decimal number.</span>
+    <span class="kw">public</span> <span class="kw">void</span> setFloat(String key, <span class="kw">float</span> value) {
+        preferences.edit().putFloat(key, value).apply();
+    }
+
+    <span class="kw">public</span> <span class="kw">float</span> getFloat(String key, <span class="kw">float</span> defaultValue) {
+        <span class="kw">return</span> preferences.getFloat(key, defaultValue);
+    }
+
+    <span class="comment">// BOOLEAN: true/false, login flag.</span>
+    <span class="kw">public</span> <span class="kw">void</span> setBoolean(String key, <span class="kw">boolean</span> value) {
+        preferences.edit().putBoolean(key, value).apply();
+    }
+
+    <span class="kw">public</span> <span class="kw">boolean</span> getBoolean(String key, <span class="kw">boolean</span> defaultValue) {
+        <span class="kw">return</span> preferences.getBoolean(key, defaultValue);
+    }
+
+    <span class="comment">// STRING SET: multiple unique strings.</span>
+    <span class="kw">public</span> <span class="kw">void</span> setStringSet(String key, Set&lt;String&gt; value) {
+        preferences.edit()
+                .putStringSet(key, <span class="kw">new</span> HashSet&lt;&gt;(value))
+                .apply();
+    }
+
+    <span class="kw">public</span> Set&lt;String&gt; getStringSet(String key, Set&lt;String&gt; defaultValue) {
+        <span class="comment">// Return a copy; do not modify the original stored set.</span>
+        Set&lt;String&gt; result = preferences.getStringSet(key, defaultValue);
+        <span class="kw">return</span> result == <span class="kw">null</span> ? <span class="kw">new</span> HashSet&lt;&gt;() : <span class="kw">new</span> HashSet&lt;&gt;(result);
+    }
+}</code></pre><h3>Explanation</h3><ul><li><code>Context</code> lets the class access Android storage.</li><li><code>getSharedPreferences("MyPreferences", Context.MODE_PRIVATE)</code> opens a private app preference file by name.</li><li><code>preferences.edit()</code> creates an editor for changing values.</li><li><code>putString / putInt / putLong / putFloat / putBoolean / putStringSet</code> store values using a key and matching type.</li><li><code>apply()</code> updates in-memory values immediately and schedules a disk write asynchronously.</li><li>Each getter returns the value for its key, or the provided default if the key is missing. Do not read a saved key as a different type.</li><li>Set values are copied to avoid modifying Android's stored set directly.</li></ul></section><section class="section" id="step-3"><h2>3. Create main screen XML</h2><p>Two buttons demonstrate writing and reading independently. The TextView displays all retrieved values.</p><div class="file">res/layout/activity_main.xml</div><pre><code>&lt;?xml version=<span class="str">&quot;1.0&quot;</span> encoding=<span class="str">&quot;utf-8&quot;</span>?&gt;
+&lt;LinearLayout xmlns:android=<span class="str">&quot;http://schemas.android.com/apk/res/android&quot;</span>
+    android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+    android:layout_height=<span class="str">&quot;match_parent&quot;</span>
+    android:orientation=<span class="str">&quot;vertical&quot;</span>
+    android:padding=<span class="str">&quot;24dp&quot;</span>&gt;
+
+    &lt;Button
+        android:id=<span class="str">&quot;@+id/btnSet&quot;</span>
+        android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+        android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+        android:text=<span class="str">&quot;Set Data&quot;</span> /&gt;
+
+    &lt;Button
+        android:id=<span class="str">&quot;@+id/btnGet&quot;</span>
+        android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+        android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+        android:text=<span class="str">&quot;Get Data&quot;</span> /&gt;
+
+    &lt;TextView
+        android:id=<span class="str">&quot;@+id/txtResult&quot;</span>
+        android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+        android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+        android:layout_marginTop=<span class="str">&quot;16dp&quot;</span>
+        android:textSize=<span class="str">&quot;18sp&quot;</span> /&gt;
+
+&lt;/LinearLayout&gt;</code></pre></section><section class="section" id="step-4"><h2>4. Use set and get methods in MainActivity</h2><p>Click Set Data to write all six supported types. Click Get Data to read and display the saved values. No other screen or class is required.</p><div class="file">MainActivity.java</div><pre><code><span class="kw">package</span> com.example.sharedprefdemo;
+
+<span class="kw">import</span> android.os.Bundle;
+<span class="kw">import</span> android.widget.TextView;
+<span class="kw">import</span> android.widget.Toast;
+<span class="kw">import</span> androidx.appcompat.app.AppCompatActivity;
+<span class="kw">import</span> java.util.HashSet;
+<span class="kw">import</span> java.util.Set;
+
+<span class="kw">public</span> <span class="kw">class</span> MainActivity <span class="kw">extends</span> AppCompatActivity {
+
+    <span class="comment">// Make one instance of the common class.</span>
+    <span class="kw">private</span> SharedPrefManager pref;
+    <span class="kw">private</span> TextView txtResult;
+
+    @Override
+    <span class="kw">protected</span> <span class="kw">void</span> onCreate(Bundle savedInstanceState) {
+        <span class="kw">super</span>.onCreate(savedInstanceState);
+        setContentView(R.layout.activity_main);
+
+        <span class="comment">// Connect XML TextView with Java.</span>
+        txtResult = findViewById(R.id.txtResult);
+
+        <span class="comment">// Pass current Activity context.</span>
+        pref = <span class="kw">new</span> SharedPrefManager(<span class="kw">this</span>);
+
+        <span class="comment">// Save data when Set Data is clicked.</span>
+        findViewById(R.id.btnSet).setOnClickListener(v -&gt; setData());
+
+        <span class="comment">// Read data when Get Data is clicked.</span>
+        findViewById(R.id.btnGet).setOnClickListener(v -&gt; getData());
+    }
+
+    <span class="kw">private</span> <span class="kw">void</span> setData() {
+        <span class="comment">// Save each value using its correct data type.</span>
+        pref.setString(<span class="str">&quot;name&quot;</span>, <span class="str">&quot;Mohit&quot;</span>);
+        pref.setInt(<span class="str">&quot;age&quot;</span>, <span class="num">25</span>);
+        pref.setLong(<span class="str">&quot;user_id&quot;</span>, <span class="num">12345678900L</span>);
+        pref.setFloat(<span class="str">&quot;rating&quot;</span>, <span class="num">4.5f</span>);
+        pref.setBoolean(<span class="str">&quot;is_login&quot;</span>, <span class="kw">true</span>);
+
+        <span class="comment">// Create a collection of unique skill names.</span>
+        Set&lt;String&gt; skills = <span class="kw">new</span> HashSet&lt;&gt;();
+        skills.add(<span class="str">&quot;Java&quot;</span>);
+        skills.add(<span class="str">&quot;Android&quot;</span>);
+        pref.setStringSet(<span class="str">&quot;skills&quot;</span>, skills);
+
+        Toast.makeText(<span class="kw">this</span>, <span class="str">&quot;Data saved&quot;</span>, Toast.LENGTH_SHORT).show();
+    }
+
+    <span class="kw">private</span> <span class="kw">void</span> getData() {
+        <span class="comment">// Same keys and matching data types; second argument is default.</span>
+        String name = pref.getString(<span class="str">&quot;name&quot;</span>, <span class="str">&quot;&quot;</span>);
+        <span class="kw">int</span> age = pref.getInt(<span class="str">&quot;age&quot;</span>, <span class="num">0</span>);
+        <span class="kw">long</span> userId = pref.getLong(<span class="str">&quot;user_id&quot;</span>, <span class="num">0L</span>);
+        <span class="kw">float</span> rating = pref.getFloat(<span class="str">&quot;rating&quot;</span>, <span class="num">0.0f</span>);
+        <span class="kw">boolean</span> isLogin = pref.getBoolean(<span class="str">&quot;is_login&quot;</span>, <span class="kw">false</span>);
+        Set&lt;String&gt; skills = pref.getStringSet(<span class="str">&quot;skills&quot;</span>, <span class="kw">new</span> HashSet&lt;&gt;());
+
+        <span class="comment">// Display retrieved data in the TextView.</span>
+        String result = <span class="str">&quot;Name: &quot;</span> + name
+                + <span class="str">&quot;\nAge: &quot;</span> + age
+                + <span class="str">&quot;\nUser ID: &quot;</span> + userId
+                + <span class="str">&quot;\nRating: &quot;</span> + rating
+                + <span class="str">&quot;\nLogin: &quot;</span> + isLogin
+                + <span class="str">&quot;\nSkills: &quot;</span> + skills;
+
+        txtResult.setText(result);
+    }
+}</code></pre><h3>Explanation</h3><ul><li><code>new SharedPrefManager(this)</code> initializes the common class with the Activity context.</li><li><code>setOnClickListener</code> calls the appropriate method when the button is clicked.</li><li><code>setData()</code> saves sample values with distinct keys. <code>L</code> makes the large whole number a long; <code>f</code> makes the decimal literal a float.</li><li><code>getData()</code> uses the same keys and matching getter types. A missing key returns the fallback value.</li><li><code>txtResult.setText(result)</code> shows all retrieved values on screen.</li></ul></section><section class="section" id="step-5"><h2>5. Expected output</h2><p>Tap Set Data, then Get Data. You can also close and reopen the app and tap Get Data without saving again.</p><div class="file">Output (set order may vary)</div><pre><code>Name: Mohit
+Age: <span class="num">25</span>
+User ID: <span class="num">12345678900</span>
+Rating: <span class="num">4.5</span>
+Login: <span class="kw">true</span>
+Skills: [Java, Android]</code></pre><p class="note">The values are fictional sample data. SharedPreferences directly supports String, int, long, float, boolean and Set&lt;String&gt;. It does not directly support double, arrays, lists or custom objects. Avoid storing passwords and other secrets in ordinary SharedPreferences.</p></section><a class="back" href="../index.html">← All projects</a></main></body></html>
