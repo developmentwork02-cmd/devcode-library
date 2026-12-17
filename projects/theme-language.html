@@ -1,0 +1,568 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Theme &amp; Language Switching | DevCode Library</title><link rel="stylesheet" href="../style.css"></head><body><header><div class="wrap"><a class="brand" href="../index.html">DevCode Library</a></div></header><main class="wrap"><a class="back" href="../index.html">← All projects</a><h1>Light &amp; Dark Theme + Language Switching</h1><div class="intro"><p>Android Java and XML: switch theme, English, Hindi and Gujarati; persist selections and apply them across two screens.</p><nav><ul><li><a href="#step-1">Project setup</a></li><li><a href="#step-2">Manifest and locale configuration</a></li><li><a href="#step-3">Light and dark theme resources</a></li><li><a href="#step-4">English, Hindi and Gujarati strings</a></li><li><a href="#step-5">Common SharedPreferences class</a></li><li><a href="#step-6">Common ThemeHelper and app startup</a></li><li><a href="#step-7">Common LanguageHelper</a></li><li><a href="#step-8">Main screen layout</a></li><li><a href="#step-9">Shared window insets helper</a></li><li><a href="#step-10">MainActivity: theme and language selection</a></li><li><a href="#step-11">Second screen: verify app-wide settings</a></li><li><a href="#step-12">How it works and interview questions</a></li><li><a href="#step-13">Practical test checklist</a></li></ul></nav></div><section class="section" id="step-1"><h2>Project setup</h2><p>Create an Android Studio Empty Views Activity project using Java. Example package: com.example.myapp. Recommended minimum SDK 26 for this sample; compile SDK 33 or newer for the localeConfig manifest attribute. Keep your existing modern Gradle SDK and plugin configuration. Use the same package for all Java classes or change their package declarations.</p><ul><li>Main screen: welcome text, theme selection, language selection, current settings, open second screen.</li><li>Theme options: Light, Dark, Follow System. Common SharedPreferences class stores the theme. Application class restores it before the first Activity.</li><li>Language options: English, Hindi, Gujarati and Follow System. Localized strings.xml files, AppCompat locale API and automatic locale persistence.</li><li>Changes apply across Activities and survive app restart. No manual restart, Firebase, backend or permissions.</li></ul><div class="file">build.gradle (Module: app)</div><pre><code>dependencies {
+    implementation &#x27;androidx.appcompat:appcompat:<span class="num">1</span>.<span class="num">7</span>.<span class="num">0</span>&#x27;
+    implementation &#x27;com.google.android.material:material:<span class="num">1</span>.<span class="num">12</span>.<span class="num">0</span>&#x27;
+}</code></pre><p>Use already-installed compatible newer dependencies if available. If using Kotlin DSL, use implementation("group:artifact:version"). For this example keep resource-based localeConfig below; do not also enable AGP automatic localeConfig generation. No need to add configChanges for locale or uiMode. Allow Android to recreate Activities when needed.</p></section><section class="section" id="step-2"><h2>Manifest and locale configuration</h2><div class="file">AndroidManifest.xml (complete sample; merge existing app attributes if needed)</div><pre><code>&lt;?xml version=<span class="str">&quot;1.0&quot;</span> encoding=<span class="str">&quot;utf-8&quot;</span>?&gt;
+&lt;manifest xmlns:android=<span class="str">&quot;http://schemas.android.com/apk/res/android&quot;</span>&gt;
+
+    &lt;application
+        android:name=<span class="str">&quot;.MyApplication&quot;</span>
+        android:label=<span class="str">&quot;@string/app_name&quot;</span>
+        android:theme=<span class="str">&quot;@style/Theme.MyApp&quot;</span>
+        android:localeConfig=<span class="str">&quot;@xml/locales_config&quot;</span>
+        android:supportsRtl=<span class="str">&quot;true&quot;</span>&gt;
+
+        <span class="comment">&lt;!-- Stores selected app language automatically on Android 12 and below. --&gt;</span>
+        &lt;service
+            android:name=<span class="str">&quot;androidx.appcompat.app.AppLocalesMetadataHolderService&quot;</span>
+            android:enabled=<span class="str">&quot;false&quot;</span>
+            android:exported=<span class="str">&quot;false&quot;</span>&gt;
+            &lt;meta-data android:name=<span class="str">&quot;autoStoreLocales&quot;</span> android:value=<span class="str">&quot;true&quot;</span>/&gt;
+        &lt;/service&gt;
+
+        &lt;activity android:name=<span class="str">&quot;.DetailsActivity&quot;</span>
+            android:exported=<span class="str">&quot;false&quot;</span>/&gt;
+
+        &lt;activity android:name=<span class="str">&quot;.MainActivity&quot;</span>
+            android:exported=<span class="str">&quot;true&quot;</span>&gt;
+
+            &lt;intent-filter&gt;
+                &lt;action android:name=<span class="str">&quot;android.intent.action.MAIN&quot;</span>/&gt;
+                &lt;category android:name=<span class="str">&quot;android.intent.category.LAUNCHER&quot;</span>/&gt;
+            &lt;/intent-filter&gt;
+
+        &lt;/activity&gt;
+    &lt;/application&gt;
+&lt;/manifest&gt;</code></pre><div class="file">res/xml/locales_config.xml</div><pre><code>&lt;?xml version=<span class="str">&quot;1.0&quot;</span> encoding=<span class="str">&quot;utf-8&quot;</span>?&gt;
+&lt;locale-config xmlns:android=<span class="str">&quot;http://schemas.android.com/apk/res/android&quot;</span>&gt;
+    &lt;locale android:name=<span class="str">&quot;en&quot;</span>/&gt;
+    &lt;locale android:name=<span class="str">&quot;hi&quot;</span>/&gt;
+    &lt;locale android:name=<span class="str">&quot;gu&quot;</span>/&gt;
+&lt;/locale-config&gt;</code></pre><p>LocaleConfig makes the app languages available in Android 13+ per-app language settings. AppCompat uses platform locale persistence on Android 13+ and autoStoreLocales on older devices. The older auto-storage implementation can perform blocking disk operations (StrictMode warnings). Do not maintain a second independently saved language value because system settings may change it.</p></section><section class="section" id="step-3"><h2>Light and dark theme resources</h2><div class="file">res/values/themes.xml</div><pre><code>&lt;?xml version=<span class="str">&quot;1.0&quot;</span> encoding=<span class="str">&quot;utf-8&quot;</span>?&gt;
+&lt;resources&gt;
+    &lt;style name=<span class="str">&quot;Theme.MyApp&quot;</span> parent=<span class="str">&quot;Theme.Material3.DayNight.NoActionBar&quot;</span>&gt;
+        &lt;item name=<span class="str">&quot;android:windowBackground&quot;</span>&gt;@color/page_background&lt;/item&gt;
+        &lt;item name=<span class="str">&quot;android:forceDarkAllowed&quot;</span>&gt;<span class="kw">false</span>&lt;/item&gt;
+    &lt;/style&gt;
+&lt;/resources&gt;</code></pre><div class="file">res/values/colors.xml</div><pre><code>&lt;?xml version=<span class="str">&quot;1.0&quot;</span> encoding=<span class="str">&quot;utf-8&quot;</span>?&gt;
+&lt;resources&gt;
+    &lt;color name=<span class="str">&quot;page_background&quot;</span>&gt;#F6F8FC&lt;/color&gt;
+    &lt;color name=<span class="str">&quot;main_text&quot;</span>&gt;#<span class="num">172033</span>&lt;/color&gt;
+    &lt;color name=<span class="str">&quot;secondary_text&quot;</span>&gt;#<span class="num">526078</span>&lt;/color&gt;
+    &lt;color name=<span class="str">&quot;card_background&quot;</span>&gt;#FFFFFF&lt;/color&gt;
+&lt;/resources&gt;</code></pre><div class="file">res/values-night/colors.xml</div><pre><code>&lt;?xml version=<span class="str">&quot;1.0&quot;</span> encoding=<span class="str">&quot;utf-8&quot;</span>?&gt;
+&lt;resources&gt;
+    &lt;color name=<span class="str">&quot;page_background&quot;</span>&gt;#<span class="num">121722</span>&lt;/color&gt;
+    &lt;color name=<span class="str">&quot;main_text&quot;</span>&gt;#F0F4FA&lt;/color&gt;
+    &lt;color name=<span class="str">&quot;secondary_text&quot;</span>&gt;#BCC7D8&lt;/color&gt;
+    &lt;color name=<span class="str">&quot;card_background&quot;</span>&gt;#<span class="num">202837</span>&lt;/color&gt;
+&lt;/resources&gt;</code></pre><p>Use one DayNight theme and night-qualified color resources. If the template has a values-night/themes.xml defining Theme.MyApp, remove that duplicate or give it the same DayNight parent and items. Never use hardcoded white text or background for both modes. Android selects values-night colors when night mode is active; Material buttons and dialogs also follow the theme.</p></section><section class="section" id="step-4"><h2>English, Hindi and Gujarati strings</h2><p>All user-visible strings use the same resource names in all three languages. Default values is English. Language names stay in their own script so users can recognize them even if they accidentally select an unfamiliar language.</p><div class="file">res/values/strings.xml</div><pre><code>&lt;?xml version=<span class="str">&quot;1.0&quot;</span> encoding=<span class="str">&quot;utf-8&quot;</span>?&gt;
+&lt;resources&gt;
+    &lt;string name=<span class="str">&quot;app_name&quot;</span>&gt;Theme &amp;amp; Language&lt;/string&gt;
+    &lt;string name=<span class="str">&quot;welcome&quot;</span>&gt;Welcome to My App&lt;/string&gt;
+    &lt;string name=<span class="str">&quot;description&quot;</span>&gt;Change your appearance and preferred language.&lt;/string&gt;
+    &lt;string name=<span class="str">&quot;settings&quot;</span>&gt;Settings&lt;/string&gt;
+    &lt;string name=<span class="str">&quot;select_theme&quot;</span>&gt;Select theme&lt;/string&gt;
+    &lt;string name=<span class="str">&quot;select_language&quot;</span>&gt;Select language&lt;/string&gt;
+    &lt;string name=<span class="str">&quot;theme_light&quot;</span>&gt;Light&lt;/string&gt;
+    &lt;string name=<span class="str">&quot;theme_dark&quot;</span>&gt;Dark&lt;/string&gt;
+    &lt;string name=<span class="str">&quot;theme_system&quot;</span>&gt;System default&lt;/string&gt;
+    &lt;string name=<span class="str">&quot;language_system&quot;</span>&gt;System default&lt;/string&gt;
+    &lt;string name=<span class="str">&quot;language_english&quot;</span>&gt;English&lt;/string&gt;
+    &lt;string name=<span class="str">&quot;language_hindi&quot;</span>&gt;हिन्दी&lt;/string&gt;
+    &lt;string name=<span class="str">&quot;language_gujarati&quot;</span>&gt;ગુજરાતી&lt;/string&gt;
+    &lt;string name=<span class="str">&quot;current_theme&quot;</span>&gt;Current theme: %<span class="num">1</span>$s&lt;/string&gt;
+    &lt;string name=<span class="str">&quot;current_language&quot;</span>&gt;Current language: %<span class="num">1</span>$s&lt;/string&gt;
+    &lt;string name=<span class="str">&quot;open_details&quot;</span>&gt;Open second screen&lt;/string&gt;
+    &lt;string name=<span class="str">&quot;details_title&quot;</span>&gt;Second screen&lt;/string&gt;
+    &lt;string name=<span class="str">&quot;details_message&quot;</span>&gt;The selected theme and language also apply here.&lt;/string&gt;
+    &lt;string name=<span class="str">&quot;go_back&quot;</span>&gt;Go back&lt;/string&gt;
+    &lt;string name=<span class="str">&quot;cancel&quot;</span>&gt;Cancel&lt;/string&gt;
+&lt;/resources&gt;</code></pre><div class="file">res/values-hi/strings.xml</div><pre><code>&lt;?xml version=<span class="str">&quot;1.0&quot;</span> encoding=<span class="str">&quot;utf-8&quot;</span>?&gt;
+&lt;resources&gt;
+    &lt;string name=<span class="str">&quot;app_name&quot;</span>&gt;थीम और भाषा&lt;/string&gt;
+    &lt;string name=<span class="str">&quot;welcome&quot;</span>&gt;मेरे ऐप में आपका स्वागत है&lt;/string&gt;
+    &lt;string name=<span class="str">&quot;description&quot;</span>&gt;अपनी पसंद की थीम और भाषा बदलें।&lt;/string&gt;
+    &lt;string name=<span class="str">&quot;settings&quot;</span>&gt;सेटिंग्स&lt;/string&gt;
+    &lt;string name=<span class="str">&quot;select_theme&quot;</span>&gt;थीम चुनें&lt;/string&gt;
+    &lt;string name=<span class="str">&quot;select_language&quot;</span>&gt;भाषा चुनें&lt;/string&gt;
+    &lt;string name=<span class="str">&quot;theme_light&quot;</span>&gt;हल्की&lt;/string&gt;
+    &lt;string name=<span class="str">&quot;theme_dark&quot;</span>&gt;गहरी&lt;/string&gt;
+    &lt;string name=<span class="str">&quot;theme_system&quot;</span>&gt;सिस्टम की डिफ़ॉल्ट सेटिंग&lt;/string&gt;
+    &lt;string name=<span class="str">&quot;language_system&quot;</span>&gt;सिस्टम की डिफ़ॉल्ट भाषा&lt;/string&gt;
+    &lt;string name=<span class="str">&quot;language_english&quot;</span>&gt;English&lt;/string&gt;
+    &lt;string name=<span class="str">&quot;language_hindi&quot;</span>&gt;हिन्दी&lt;/string&gt;
+    &lt;string name=<span class="str">&quot;language_gujarati&quot;</span>&gt;ગુજરાતી&lt;/string&gt;
+    &lt;string name=<span class="str">&quot;current_theme&quot;</span>&gt;वर्तमान थीम: %<span class="num">1</span>$s&lt;/string&gt;
+    &lt;string name=<span class="str">&quot;current_language&quot;</span>&gt;वर्तमान भाषा: %<span class="num">1</span>$s&lt;/string&gt;
+    &lt;string name=<span class="str">&quot;open_details&quot;</span>&gt;दूसरी स्क्रीन खोलें&lt;/string&gt;
+    &lt;string name=<span class="str">&quot;details_title&quot;</span>&gt;दूसरी स्क्रीन&lt;/string&gt;
+    &lt;string name=<span class="str">&quot;details_message&quot;</span>&gt;चुनी हुई थीम और भाषा यहाँ भी लागू होती हैं।&lt;/string&gt;
+    &lt;string name=<span class="str">&quot;go_back&quot;</span>&gt;वापस जाएँ&lt;/string&gt;
+    &lt;string name=<span class="str">&quot;cancel&quot;</span>&gt;रद्द करें&lt;/string&gt;
+&lt;/resources&gt;</code></pre><div class="file">res/values-gu/strings.xml</div><pre><code>&lt;?xml version=<span class="str">&quot;1.0&quot;</span> encoding=<span class="str">&quot;utf-8&quot;</span>?&gt;
+&lt;resources&gt;
+    &lt;string name=<span class="str">&quot;app_name&quot;</span>&gt;થીમ અને ભાષા&lt;/string&gt;
+    &lt;string name=<span class="str">&quot;welcome&quot;</span>&gt;મારી એપમાં આપનું સ્વાગત છે&lt;/string&gt;
+    &lt;string name=<span class="str">&quot;description&quot;</span>&gt;તમારી પસંદગીની થીમ અને ભાષા બદલો.&lt;/string&gt;
+    &lt;string name=<span class="str">&quot;settings&quot;</span>&gt;સેટિંગ્સ&lt;/string&gt;
+    &lt;string name=<span class="str">&quot;select_theme&quot;</span>&gt;થીમ પસંદ કરો&lt;/string&gt;
+    &lt;string name=<span class="str">&quot;select_language&quot;</span>&gt;ભાષા પસંદ કરો&lt;/string&gt;
+    &lt;string name=<span class="str">&quot;theme_light&quot;</span>&gt;લાઇટ&lt;/string&gt;
+    &lt;string name=<span class="str">&quot;theme_dark&quot;</span>&gt;ડાર્ક&lt;/string&gt;
+    &lt;string name=<span class="str">&quot;theme_system&quot;</span>&gt;સિસ્ટમ ડિફૉલ્ટ&lt;/string&gt;
+    &lt;string name=<span class="str">&quot;language_system&quot;</span>&gt;સિસ્ટમ ડિફૉલ્ટ ભાષા&lt;/string&gt;
+    &lt;string name=<span class="str">&quot;language_english&quot;</span>&gt;English&lt;/string&gt;
+    &lt;string name=<span class="str">&quot;language_hindi&quot;</span>&gt;हिन्दी&lt;/string&gt;
+    &lt;string name=<span class="str">&quot;language_gujarati&quot;</span>&gt;ગુજરાતી&lt;/string&gt;
+    &lt;string name=<span class="str">&quot;current_theme&quot;</span>&gt;વર્તમાન થીમ: %<span class="num">1</span>$s&lt;/string&gt;
+    &lt;string name=<span class="str">&quot;current_language&quot;</span>&gt;વર્તમાન ભાષા: %<span class="num">1</span>$s&lt;/string&gt;
+    &lt;string name=<span class="str">&quot;open_details&quot;</span>&gt;બીજી સ્ક્રીન ખોલો&lt;/string&gt;
+    &lt;string name=<span class="str">&quot;details_title&quot;</span>&gt;બીજી સ્ક્રીન&lt;/string&gt;
+    &lt;string name=<span class="str">&quot;details_message&quot;</span>&gt;પસંદ કરેલી થીમ અને ભાષા અહીં પણ લાગુ થાય છે.&lt;/string&gt;
+    &lt;string name=<span class="str">&quot;go_back&quot;</span>&gt;પાછા જાઓ&lt;/string&gt;
+    &lt;string name=<span class="str">&quot;cancel&quot;</span>&gt;રદ કરો&lt;/string&gt;
+&lt;/resources&gt;</code></pre></section><section class="section" id="step-5"><h2>Common SharedPreferences class</h2><div class="file">PreferenceManager.java</div><pre><code><span class="kw">package</span> com.example.myapp;
+
+<span class="kw">import</span> android.content.Context;
+<span class="kw">import</span> android.content.SharedPreferences;
+
+<span class="kw">public</span> <span class="kw">class</span> PreferenceManager {
+
+    <span class="kw">private</span> <span class="kw">final</span> SharedPreferences preferences;
+
+    <span class="kw">public</span> PreferenceManager(Context context) {
+        preferences = context.getApplicationContext()
+                .getSharedPreferences(<span class="str">&quot;app_settings&quot;</span>, Context.MODE_PRIVATE);
+    }
+
+    <span class="kw">public</span> <span class="kw">void</span> setInt(String key, <span class="kw">int</span> value) {
+        preferences.edit().putInt(key, value).apply();
+    }
+
+    <span class="kw">public</span> <span class="kw">int</span> getInt(String key, <span class="kw">int</span> defaultValue) {
+        <span class="kw">return</span> preferences.getInt(key, defaultValue);
+    }
+
+    <span class="kw">public</span> <span class="kw">void</span> setString(String key, String value) {
+        preferences.edit().putString(key, value).apply();
+    }
+
+    <span class="kw">public</span> String getString(String key, String defaultValue) {
+        <span class="kw">return</span> preferences.getString(key, defaultValue);
+    }
+}</code></pre><p>We only need setInt/getInt to store the theme mode. The string methods remain reusable for other app settings; do not store the selected locale a second time in this implementation.</p></section><section class="section" id="step-6"><h2>Common ThemeHelper and app startup</h2><div class="file">ThemeHelper.java</div><pre><code><span class="kw">package</span> com.example.myapp;
+
+<span class="kw">import</span> android.content.Context;
+<span class="kw">import</span> androidx.appcompat.app.AppCompatDelegate;
+
+<span class="kw">public</span> <span class="kw">class</span> ThemeHelper {
+
+    <span class="kw">private</span> <span class="kw">static</span> <span class="kw">final</span> String KEY_THEME = <span class="str">&quot;theme_mode&quot;</span>;
+
+    <span class="kw">public</span> <span class="kw">static</span> <span class="kw">final</span> <span class="kw">int</span> SYSTEM =
+            AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM;
+    <span class="kw">public</span> <span class="kw">static</span> <span class="kw">final</span> <span class="kw">int</span> LIGHT =
+            AppCompatDelegate.MODE_NIGHT_NO;
+    <span class="kw">public</span> <span class="kw">static</span> <span class="kw">final</span> <span class="kw">int</span> DARK =
+            AppCompatDelegate.MODE_NIGHT_YES;
+
+    <span class="kw">public</span> <span class="kw">static</span> <span class="kw">int</span> getTheme(Context context) {
+
+        <span class="kw">int</span> mode = <span class="kw">new</span> PreferenceManager(context)
+                .getInt(KEY_THEME, SYSTEM);
+
+        <span class="comment">// Guard invalid stored values.</span>
+        <span class="kw">return</span> mode == LIGHT || mode == DARK ? mode : SYSTEM;
+    }
+
+    <span class="kw">public</span> <span class="kw">static</span> <span class="kw">void</span> applySavedTheme(Context context) {
+        <span class="comment">// Called before the first Activity is created.</span>
+        AppCompatDelegate.setDefaultNightMode(getTheme(context));
+    }
+
+    <span class="kw">public</span> <span class="kw">static</span> <span class="kw">void</span> setTheme(Context context, <span class="kw">int</span> mode) {
+
+        <span class="kw">if</span> (mode != LIGHT &amp;&amp; mode != DARK &amp;&amp; mode != SYSTEM) {
+            <span class="kw">return</span>;
+        }
+
+        <span class="comment">// Save selected theme before changing UI.</span>
+        <span class="kw">new</span> PreferenceManager(context).setInt(KEY_THEME, mode);
+
+        <span class="comment">// AppCompat recreates affected Activities if necessary.</span>
+        <span class="comment">// Do not call recreate() manually.</span>
+        <span class="kw">if</span> (AppCompatDelegate.getDefaultNightMode() != mode) {
+            AppCompatDelegate.setDefaultNightMode(mode);
+        }
+    }
+}</code></pre><div class="file">MyApplication.java</div><pre><code><span class="kw">package</span> com.example.myapp;
+
+<span class="kw">import</span> android.app.Application;
+
+<span class="kw">public</span> <span class="kw">class</span> MyApplication <span class="kw">extends</span> Application {
+
+    @Override
+    <span class="kw">public</span> <span class="kw">void</span> onCreate() {
+        <span class="kw">super</span>.onCreate();
+
+        <span class="comment">// Restore saved theme before MainActivity is displayed.</span>
+        ThemeHelper.applySavedTheme(<span class="kw">this</span>);
+    }
+}</code></pre><p>This practice example uses AppCompat DayNight consistently across versions. The system-controlled launch splash on Android 12+ may briefly follow the system theme; for a production splash consider platform UiModeManager application night mode integration. Do not mix two independent theme authorities casually. Register MyApplication in manifest or the startup restoration will not happen.</p></section><section class="section" id="step-7"><h2>Common LanguageHelper</h2><div class="file">LanguageHelper.java</div><pre><code><span class="kw">package</span> com.example.myapp;
+
+<span class="kw">import</span> androidx.appcompat.app.AppCompatDelegate;
+<span class="kw">import</span> androidx.core.os.LocaleListCompat;
+
+<span class="kw">public</span> <span class="kw">class</span> LanguageHelper {
+
+    <span class="kw">public</span> <span class="kw">static</span> <span class="kw">final</span> String SYSTEM = <span class="str">&quot;&quot;</span>;
+    <span class="kw">public</span> <span class="kw">static</span> <span class="kw">final</span> String ENGLISH = <span class="str">&quot;en&quot;</span>;
+    <span class="kw">public</span> <span class="kw">static</span> <span class="kw">final</span> String HINDI = <span class="str">&quot;hi&quot;</span>;
+    <span class="kw">public</span> <span class="kw">static</span> <span class="kw">final</span> String GUJARATI = <span class="str">&quot;gu&quot;</span>;
+
+    <span class="comment">// Read the actual current app language, not a stale preference.</span>
+    <span class="kw">public</span> <span class="kw">static</span> String getLanguage() {
+
+        LocaleListCompat locales =
+                AppCompatDelegate.getApplicationLocales();
+
+        <span class="kw">if</span> (locales.isEmpty()) {
+            <span class="kw">return</span> SYSTEM;
+        }
+
+        <span class="kw">return</span> locales.get(<span class="num">0</span>).getLanguage();
+    }
+
+    <span class="comment">// Call from an Activity after super.onCreate (e.g. in button click).</span>
+    <span class="kw">public</span> <span class="kw">static</span> <span class="kw">void</span> setLanguage(String languageTag) {
+
+        <span class="kw">if</span> (!SYSTEM.equals(languageTag)
+                &amp;&amp; !ENGLISH.equals(languageTag)
+                &amp;&amp; !HINDI.equals(languageTag)
+                &amp;&amp; !GUJARATI.equals(languageTag)) {
+            <span class="kw">return</span>;
+        }
+
+        LocaleListCompat locales = SYSTEM.equals(languageTag)
+                ? LocaleListCompat.getEmptyLocaleList()
+                : LocaleListCompat.forLanguageTags(languageTag);
+
+        <span class="kw">if</span> (!AppCompatDelegate.getApplicationLocales().equals(locales)) {
+
+            <span class="comment">// AppCompat/system stores and applies app language.</span>
+            <span class="comment">// No deprecated updateConfiguration or manual recreate().</span>
+            AppCompatDelegate.setApplicationLocales(locales);
+        }
+    }
+}</code></pre><p>Locale selection affects app resources rather than the global device language. Follow System is an empty app locale list. If system language is unsupported, English is the default resource fallback. Locale API is available with AppCompat 1.6.0+.</p></section><section class="section" id="step-8"><h2>Main screen layout</h2><div class="file">res/layout/activity_main.xml</div><pre><code>&lt;?xml version=<span class="str">&quot;1.0&quot;</span> encoding=<span class="str">&quot;utf-8&quot;</span>?&gt;
+&lt;ScrollView xmlns:android=<span class="str">&quot;http://schemas.android.com/apk/res/android&quot;</span>
+    android:id=<span class="str">&quot;@+id/root&quot;</span>
+    android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+    android:layout_height=<span class="str">&quot;match_parent&quot;</span>
+    android:background=<span class="str">&quot;@color/page_background&quot;</span>
+    android:fillViewport=<span class="str">&quot;true&quot;</span>&gt;
+
+    &lt;LinearLayout android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+        android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+        android:orientation=<span class="str">&quot;vertical&quot;</span>
+        android:padding=<span class="str">&quot;24dp&quot;</span>&gt;
+
+        &lt;TextView android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+            android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+            android:text=<span class="str">&quot;@string/welcome&quot;</span>
+            android:textColor=<span class="str">&quot;@color/main_text&quot;</span>
+            android:textSize=<span class="str">&quot;26sp&quot;</span>
+            android:textStyle=<span class="str">&quot;bold&quot;</span>/&gt;
+
+        &lt;TextView android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+            android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+            android:layout_marginTop=<span class="str">&quot;8dp&quot;</span>
+            android:text=<span class="str">&quot;@string/description&quot;</span>
+            android:textColor=<span class="str">&quot;@color/secondary_text&quot;</span>
+            android:textSize=<span class="str">&quot;16sp&quot;</span>/&gt;
+
+        &lt;LinearLayout android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+            android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+            android:layout_marginTop=<span class="str">&quot;24dp&quot;</span>
+            android:background=<span class="str">&quot;@color/card_background&quot;</span>
+            android:orientation=<span class="str">&quot;vertical&quot;</span>
+            android:padding=<span class="str">&quot;16dp&quot;</span>&gt;
+
+            &lt;TextView android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+                android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+                android:text=<span class="str">&quot;@string/settings&quot;</span>
+                android:textColor=<span class="str">&quot;@color/main_text&quot;</span>
+                android:textSize=<span class="str">&quot;20sp&quot;</span>
+                android:textStyle=<span class="str">&quot;bold&quot;</span>/&gt;
+
+            &lt;TextView android:id=<span class="str">&quot;@+id/tvTheme&quot;</span>
+                android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+                android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+                android:layout_marginTop=<span class="str">&quot;12dp&quot;</span>
+                android:textColor=<span class="str">&quot;@color/main_text&quot;</span>
+                android:textSize=<span class="str">&quot;16sp&quot;</span>/&gt;
+
+            &lt;com.google.android.material.button.MaterialButton
+                android:id=<span class="str">&quot;@+id/btnTheme&quot;</span>
+                android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+                android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+                android:text=<span class="str">&quot;@string/select_theme&quot;</span>/&gt;
+
+            &lt;TextView android:id=<span class="str">&quot;@+id/tvLanguage&quot;</span>
+                android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+                android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+                android:layout_marginTop=<span class="str">&quot;12dp&quot;</span>
+                android:textColor=<span class="str">&quot;@color/main_text&quot;</span>
+                android:textSize=<span class="str">&quot;16sp&quot;</span>/&gt;
+
+            &lt;com.google.android.material.button.MaterialButton
+                android:id=<span class="str">&quot;@+id/btnLanguage&quot;</span>
+                android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+                android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+                android:text=<span class="str">&quot;@string/select_language&quot;</span>/&gt;
+
+        &lt;/LinearLayout&gt;
+
+        &lt;com.google.android.material.button.MaterialButton
+            android:id=<span class="str">&quot;@+id/btnDetails&quot;</span>
+            android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+            android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+            android:layout_marginTop=<span class="str">&quot;16dp&quot;</span>
+            android:text=<span class="str">&quot;@string/open_details&quot;</span>/&gt;
+    &lt;/LinearLayout&gt;
+&lt;/ScrollView&gt;</code></pre></section><section class="section" id="step-9"><h2>Shared window insets helper</h2><div class="file">InsetsHelper.java</div><pre><code><span class="kw">package</span> com.example.myapp;
+
+<span class="kw">import</span> android.app.Activity;
+<span class="kw">import</span> android.content.res.Configuration;
+<span class="kw">import</span> android.view.View;
+<span class="kw">import</span> androidx.core.graphics.Insets;
+<span class="kw">import</span> androidx.core.view.ViewCompat;
+<span class="kw">import</span> androidx.core.view.WindowCompat;
+<span class="kw">import</span> androidx.core.view.WindowInsetsCompat;
+<span class="kw">import</span> androidx.core.view.WindowInsetsControllerCompat;
+
+<span class="kw">public</span> <span class="kw">class</span> InsetsHelper {
+
+    <span class="kw">public</span> <span class="kw">static</span> <span class="kw">void</span> apply(Activity activity, View root) {
+
+        WindowCompat.setDecorFitsSystemWindows(activity.getWindow(), <span class="kw">false</span>);
+
+        <span class="kw">int</span> mode = activity.getResources().getConfiguration().uiMode
+                &amp; Configuration.UI_MODE_NIGHT_MASK;
+        <span class="kw">boolean</span> dark = mode == Configuration.UI_MODE_NIGHT_YES;
+
+        WindowInsetsControllerCompat controller =
+                WindowCompat.getInsetsController(activity.getWindow(), root);
+
+        <span class="comment">// Dark icons on light background; light icons in dark mode.</span>
+        controller.setAppearanceLightStatusBars(!dark);
+        controller.setAppearanceLightNavigationBars(!dark);
+
+        ViewCompat.setOnApplyWindowInsetsListener(root, (view, windowInsets) -&gt; {
+
+            Insets bars = windowInsets.getInsets(
+                    WindowInsetsCompat.Type.systemBars()
+                    | WindowInsetsCompat.Type.displayCutout());
+
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+
+            <span class="kw">return</span> WindowInsetsCompat.CONSUMED;
+        });
+
+        ViewCompat.requestApplyInsets(root);
+    }
+}</code></pre><p>Replace the generated template insets handling with this helper. The roots have no initial padding; the inner LinearLayouts contain the content padding. Use on both screens.</p></section><section class="section" id="step-10"><h2>MainActivity: theme and language selection</h2><div class="file">MainActivity.java</div><pre><code><span class="kw">package</span> com.example.myapp;
+
+<span class="kw">import</span> android.content.Intent;
+<span class="kw">import</span> android.os.Bundle;
+<span class="kw">import</span> android.widget.TextView;
+<span class="kw">import</span> androidx.appcompat.app.AppCompatActivity;
+<span class="kw">import</span> com.google.android.material.dialog.MaterialAlertDialogBuilder;
+
+<span class="kw">public</span> <span class="kw">class</span> MainActivity <span class="kw">extends</span> AppCompatActivity {
+
+    TextView tvTheme, tvLanguage;
+
+    <span class="comment">// Stable values: do not compare translated display labels.</span>
+    <span class="kw">private</span> <span class="kw">final</span> <span class="kw">int</span>[] themeModes = {
+            ThemeHelper.SYSTEM,
+            ThemeHelper.LIGHT,
+            ThemeHelper.DARK
+    };
+
+    <span class="kw">private</span> <span class="kw">final</span> String[] languageTags = {
+            LanguageHelper.SYSTEM,
+            LanguageHelper.ENGLISH,
+            LanguageHelper.HINDI,
+            LanguageHelper.GUJARATI
+    };
+
+    @Override
+    <span class="kw">protected</span> <span class="kw">void</span> onCreate(Bundle savedInstanceState) {
+        <span class="kw">super</span>.onCreate(savedInstanceState);
+        setContentView(R.layout.activity_main);
+
+        InsetsHelper.apply(<span class="kw">this</span>, findViewById(R.id.root));
+
+        tvTheme = findViewById(R.id.tvTheme);
+        tvLanguage = findViewById(R.id.tvLanguage);
+
+        findViewById(R.id.btnTheme).setOnClickListener(v -&gt; showThemeDialog());
+        findViewById(R.id.btnLanguage).setOnClickListener(v -&gt; showLanguageDialog());
+        findViewById(R.id.btnDetails).setOnClickListener(v -&gt; {
+            startActivity(<span class="kw">new</span> Intent(<span class="kw">this</span>, DetailsActivity.<span class="kw">class</span>));
+        });
+
+        updateSettingsText();
+    }
+
+    @Override
+    <span class="kw">protected</span> <span class="kw">void</span> onResume() {
+        <span class="kw">super</span>.onResume();
+        <span class="comment">// Refresh summaries if Android settings changed externally.</span>
+        updateSettingsText();
+    }
+
+    <span class="kw">private</span> String[] themeLabels() {
+        <span class="kw">return</span> <span class="kw">new</span> String[] {
+                getString(R.string.theme_system),
+                getString(R.string.theme_light),
+                getString(R.string.theme_dark)
+        };
+    }
+
+    <span class="kw">private</span> String[] languageLabels() {
+        <span class="kw">return</span> <span class="kw">new</span> String[] {
+                getString(R.string.language_system),
+                getString(R.string.language_english),
+                getString(R.string.language_hindi),
+                getString(R.string.language_gujarati)
+        };
+    }
+
+    <span class="kw">private</span> <span class="kw">int</span> selectedThemeIndex() {
+        <span class="kw">int</span> selected = ThemeHelper.getTheme(<span class="kw">this</span>);
+
+        <span class="kw">for</span> (<span class="kw">int</span> i = <span class="num">0</span>; i &lt; themeModes.length; i++) {
+            <span class="kw">if</span> (themeModes[i] == selected) {
+                <span class="kw">return</span> i;
+            }
+        }
+        <span class="kw">return</span> <span class="num">0</span>;
+    }
+
+    <span class="kw">private</span> <span class="kw">int</span> selectedLanguageIndex() {
+        String selected = LanguageHelper.getLanguage();
+
+        <span class="kw">for</span> (<span class="kw">int</span> i = <span class="num">0</span>; i &lt; languageTags.length; i++) {
+            <span class="kw">if</span> (languageTags[i].equals(selected)) {
+                <span class="kw">return</span> i;
+            }
+        }
+        <span class="comment">// Unknown external locale; default translated resources still apply.</span>
+        <span class="kw">return</span> -<span class="num">1</span>;
+    }
+
+    <span class="kw">private</span> <span class="kw">void</span> updateSettingsText() {
+
+        tvTheme.setText(getString(R.string.current_theme,
+                themeLabels()[selectedThemeIndex()]));
+
+        <span class="kw">int</span> index = selectedLanguageIndex();
+
+        String label = index &gt;= <span class="num">0</span> ? languageLabels()[index]
+                : LanguageHelper.getLanguage();
+
+        tvLanguage.setText(getString(R.string.current_language, label));
+    }
+
+    <span class="kw">private</span> <span class="kw">void</span> showThemeDialog() {
+
+        <span class="kw">new</span> MaterialAlertDialogBuilder(<span class="kw">this</span>)
+                .setTitle(R.string.select_theme)
+                .setSingleChoiceItems(
+                        themeLabels(), selectedThemeIndex(), (dialog, which) -&gt; {
+
+                            dialog.dismiss();
+
+                            <span class="comment">// Saves choice, applies theme, recreates if needed.</span>
+                            ThemeHelper.setTheme(<span class="kw">this</span>, themeModes[which]);
+
+                            <span class="comment">// Needed even if Light and System resolve identically.</span>
+                            updateSettingsText();
+                        })
+                .setNegativeButton(R.string.cancel, <span class="kw">null</span>)
+                .show();
+    }
+
+    <span class="kw">private</span> <span class="kw">void</span> showLanguageDialog() {
+
+        <span class="kw">new</span> MaterialAlertDialogBuilder(<span class="kw">this</span>)
+                .setTitle(R.string.select_language)
+                .setSingleChoiceItems(
+                        languageLabels(), selectedLanguageIndex(), (dialog, which) -&gt; {
+
+                            dialog.dismiss();
+
+                            <span class="comment">// AppCompat handles locale update and persistence.</span>
+                            LanguageHelper.setLanguage(languageTags[which]);
+
+                            updateSettingsText();
+                        })
+                .setNegativeButton(R.string.cancel, <span class="kw">null</span>)
+                .show();
+    }
+}</code></pre></section><section class="section" id="step-11"><h2>Second screen: verify app-wide settings</h2><div class="file">res/layout/activity_details.xml</div><pre><code>&lt;?xml version=<span class="str">&quot;1.0&quot;</span> encoding=<span class="str">&quot;utf-8&quot;</span>?&gt;
+&lt;ScrollView xmlns:android=<span class="str">&quot;http://schemas.android.com/apk/res/android&quot;</span>
+    android:id=<span class="str">&quot;@+id/root&quot;</span>
+    android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+    android:layout_height=<span class="str">&quot;match_parent&quot;</span>
+    android:background=<span class="str">&quot;@color/page_background&quot;</span>
+    android:fillViewport=<span class="str">&quot;true&quot;</span>&gt;
+
+    &lt;LinearLayout android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+        android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+        android:orientation=<span class="str">&quot;vertical&quot;</span>
+        android:padding=<span class="str">&quot;24dp&quot;</span>&gt;
+
+        &lt;TextView android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+            android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+            android:text=<span class="str">&quot;@string/details_title&quot;</span>
+            android:textColor=<span class="str">&quot;@color/main_text&quot;</span>
+            android:textSize=<span class="str">&quot;26sp&quot;</span>
+            android:textStyle=<span class="str">&quot;bold&quot;</span>/&gt;
+
+        &lt;TextView android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+            android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+            android:layout_marginTop=<span class="str">&quot;12dp&quot;</span>
+            android:text=<span class="str">&quot;@string/details_message&quot;</span>
+            android:textColor=<span class="str">&quot;@color/secondary_text&quot;</span>
+            android:textSize=<span class="str">&quot;16sp&quot;</span>/&gt;
+
+        &lt;com.google.android.material.button.MaterialButton
+            android:id=<span class="str">&quot;@+id/btnBack&quot;</span>
+            android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+            android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+            android:layout_marginTop=<span class="str">&quot;24dp&quot;</span>
+            android:text=<span class="str">&quot;@string/go_back&quot;</span>/&gt;
+    &lt;/LinearLayout&gt;
+&lt;/ScrollView&gt;</code></pre><div class="file">DetailsActivity.java</div><pre><code><span class="kw">package</span> com.example.myapp;
+
+<span class="kw">import</span> android.os.Bundle;
+<span class="kw">import</span> androidx.appcompat.app.AppCompatActivity;
+
+<span class="kw">public</span> <span class="kw">class</span> DetailsActivity <span class="kw">extends</span> AppCompatActivity {
+
+    @Override
+    <span class="kw">protected</span> <span class="kw">void</span> onCreate(Bundle savedInstanceState) {
+        <span class="kw">super</span>.onCreate(savedInstanceState);
+        setContentView(R.layout.activity_details);
+
+        InsetsHelper.apply(<span class="kw">this</span>, findViewById(R.id.root));
+
+        findViewById(R.id.btnBack).setOnClickListener(v -&gt; finish());
+
+        <span class="comment">// No extra theme or language code required.</span>
+        <span class="comment">// Activity resources follow the global app settings automatically.</span>
+    }
+}</code></pre></section><section class="section" id="step-12"><h2>How it works and interview questions</h2><ul><li>Click Select Theme → choose mode → SharedPreferences stores mode → AppCompat updates uiMode → Android recreates affected Activity → values or values-night colors load.</li><li>Click Select Language → choose stable tag → AppCompat sets app locales → Android recreates affected Activity → values, values-hi or values-gu strings load.</li><li>App restart → MyApplication restores theme; AppCompat/platform restores language automatically.</li><li>Theme vs style: theme applies to an Activity/app; style applies attributes to a View.</li><li>DayNight theme: supplies matching UI widget colors for light and dark configurations.</li><li>Localization: resource-based translated strings; use positional placeholders such as %1$s instead of concatenating translated fragments.</li><li>Does language change affect device? No. Only app locales change.</li><li>Why avoid manual recreate()? AppCompat handles relevant configuration changes; duplicates can cause needless recreation or state loss.</li></ul></section><section class="section" id="step-13"><h2>Practical test checklist</h2><ol><li>Open app: default theme and language follow system preferences.</li><li>Choose Dark, verify background/text and dialogs. Choose Light. Choose System and toggle system dark mode.</li><li>Switch English → Hindi → Gujarati → English; check both settings and second screen.</li><li>Set Gujarati and Dark together, close and relaunch; check both persisted.</li><li>Rotate screen, open Details and return; verify current selections.</li><li>On Android 13+, change app language through Android settings and verify in-app selection updates.</li><li>Use System language on an unsupported device language; English resources should be used as fallback (or a supported preferred system locale).</li><li>Check system bar icon contrast and long translated labels.</li></ol><p class="note">HTML/XML and references validated, but no Android build or device execution was performed here. The code illustrates normal Activity-based switching; background/non-Activity contexts and production splash or theme integration may need additional work.</p><p>References: <a href="https://developer.android.com/develop/ui/views/theming/darktheme">Android dark theme</a>; <a href="https://developer.android.com/guide/topics/resources/app-languages">per-app language preferences</a>; <a href="https://developer.android.com/reference/androidx/appcompat/app/AppCompatDelegate">AppCompatDelegate</a>.</p></section><a class="back" href="../index.html">← All projects</a></main></body></html>
