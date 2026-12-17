@@ -1,0 +1,205 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Bottom Navigation | DevCode Library</title><link rel="stylesheet" href="../style.css"></head><body><header><div class="wrap"><a class="brand" href="../index.html">DevCode Library</a></div></header><main class="wrap"><a class="back" href="../index.html">← All projects</a><h1>Bottom Navigation</h1><div class="intro"><p>Three bottom tabs, Fragment switching and selected-tab state. Standalone Android Java and XML example.</p><nav><ul><li><a href="#step-1">Project setup</a></li><li><a href="#step-2">Three Fragment classes and layouts</a></li><li><a href="#step-3">Navigation menu</a></li><li><a href="#step-4">Main Activity layout</a></li><li><a href="#step-5">Insets helper</a></li><li><a href="#step-6">MainActivity.java</a></li><li><a href="#step-7">Explanation</a></li><li><a href="#step-8">Practical test checklist</a></li></ul></nav></div><section class="section" id="step-1"><h2>Project setup</h2><p>Create an Empty Views Activity project in Android Studio using Java. Use package com.example.myapp or change the package declaration in all Java files to your own. Each navigation example is standalone. Copy only its files into your project.</p><div class="file">build.gradle (Module: app)</div><pre><code>dependencies {
+    implementation &#x27;androidx.appcompat:appcompat:<span class="num">1</span>.<span class="num">7</span>.<span class="num">0</span>&#x27;
+    implementation &#x27;com.google.android.material:material:<span class="num">1</span>.<span class="num">12</span>.<span class="num">0</span>&#x27;
+    implementation &#x27;androidx.drawerlayout:drawerlayout:<span class="num">1</span>.<span class="num">2</span>.<span class="num">0</span>&#x27;
+}</code></pre><p>These are compatible example versions, not necessarily latest. If you already have newer compatible libraries, keep those. For build.gradle.kts use implementation("group:artifact:version") instead. Keep the generated Manifest and SDK settings; set the application or activity theme to the NoActionBar Material theme below. Merge resources instead of removing unrelated entries.</p><div class="file">res/values/themes.xml</div><pre><code>&lt;?xml version=<span class="str">&quot;1.0&quot;</span> encoding=<span class="str">&quot;utf-8&quot;</span>?&gt;
+&lt;resources&gt;
+    &lt;style name=<span class="str">&quot;Theme.MyApp&quot;</span>
+        parent=<span class="str">&quot;Theme.Material3.DayNight.NoActionBar&quot;</span> /&gt;
+&lt;/resources&gt;</code></pre><p>Set android:theme="@style/Theme.MyApp" on your existing application or MainActivity in AndroidManifest.xml; use the same parent for any matching night theme. Remove the template edge-to-edge/insets code from MainActivity because InsetsHelper below handles the root.</p></section><section class="section" id="step-2"><h2>Three Fragment classes and layouts</h2><div class="file">HomeFragment.java</div><pre><code><span class="kw">package</span> com.example.myapp;
+
+<span class="kw">import</span> androidx.fragment.app.Fragment;
+
+<span class="kw">public</span> <span class="kw">class</span> HomeFragment <span class="kw">extends</span> Fragment {
+    <span class="kw">public</span> HomeFragment() {
+        <span class="comment">// Fragment automatically inflates this XML layout.</span>
+        <span class="kw">super</span>(R.layout.fragment_home);
+    }
+}</code></pre><div class="file">res/layout/fragment_home.xml</div><pre><code>&lt;?xml version=<span class="str">&quot;1.0&quot;</span> encoding=<span class="str">&quot;utf-8&quot;</span>?&gt;
+&lt;FrameLayout xmlns:android=<span class="str">&quot;http://schemas.android.com/apk/res/android&quot;</span>
+    android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+    android:layout_height=<span class="str">&quot;match_parent&quot;</span>&gt;
+
+    &lt;TextView android:layout_width=<span class="str">&quot;wrap_content&quot;</span>
+        android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+        android:layout_gravity=<span class="str">&quot;center&quot;</span>
+        android:text=<span class="str">&quot;Home Screen&quot;</span>
+        android:textSize=<span class="str">&quot;24sp&quot;</span>
+        android:textStyle=<span class="str">&quot;bold&quot;</span>/&gt;
+&lt;/FrameLayout&gt;</code></pre><div class="file">SearchFragment.java</div><pre><code><span class="kw">package</span> com.example.myapp;
+
+<span class="kw">import</span> androidx.fragment.app.Fragment;
+
+<span class="kw">public</span> <span class="kw">class</span> SearchFragment <span class="kw">extends</span> Fragment {
+    <span class="kw">public</span> SearchFragment() {
+        <span class="comment">// Fragment automatically inflates this XML layout.</span>
+        <span class="kw">super</span>(R.layout.fragment_search);
+    }
+}</code></pre><div class="file">res/layout/fragment_search.xml</div><pre><code>&lt;?xml version=<span class="str">&quot;1.0&quot;</span> encoding=<span class="str">&quot;utf-8&quot;</span>?&gt;
+&lt;FrameLayout xmlns:android=<span class="str">&quot;http://schemas.android.com/apk/res/android&quot;</span>
+    android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+    android:layout_height=<span class="str">&quot;match_parent&quot;</span>&gt;
+
+    &lt;TextView android:layout_width=<span class="str">&quot;wrap_content&quot;</span>
+        android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+        android:layout_gravity=<span class="str">&quot;center&quot;</span>
+        android:text=<span class="str">&quot;Search Screen&quot;</span>
+        android:textSize=<span class="str">&quot;24sp&quot;</span>
+        android:textStyle=<span class="str">&quot;bold&quot;</span>/&gt;
+&lt;/FrameLayout&gt;</code></pre><div class="file">ProfileFragment.java</div><pre><code><span class="kw">package</span> com.example.myapp;
+
+<span class="kw">import</span> androidx.fragment.app.Fragment;
+
+<span class="kw">public</span> <span class="kw">class</span> ProfileFragment <span class="kw">extends</span> Fragment {
+    <span class="kw">public</span> ProfileFragment() {
+        <span class="comment">// Fragment automatically inflates this XML layout.</span>
+        <span class="kw">super</span>(R.layout.fragment_profile);
+    }
+}</code></pre><div class="file">res/layout/fragment_profile.xml</div><pre><code>&lt;?xml version=<span class="str">&quot;1.0&quot;</span> encoding=<span class="str">&quot;utf-8&quot;</span>?&gt;
+&lt;FrameLayout xmlns:android=<span class="str">&quot;http://schemas.android.com/apk/res/android&quot;</span>
+    android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+    android:layout_height=<span class="str">&quot;match_parent&quot;</span>&gt;
+
+    &lt;TextView android:layout_width=<span class="str">&quot;wrap_content&quot;</span>
+        android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+        android:layout_gravity=<span class="str">&quot;center&quot;</span>
+        android:text=<span class="str">&quot;Profile Screen&quot;</span>
+        android:textSize=<span class="str">&quot;24sp&quot;</span>
+        android:textStyle=<span class="str">&quot;bold&quot;</span>/&gt;
+&lt;/FrameLayout&gt;</code></pre></section><section class="section" id="step-3"><h2>Navigation menu</h2><p>Use identical item IDs for fragment selection. The single-check group allows only one selected drawer item.</p><div class="file">res/menu/navigation_menu.xml</div><pre><code>&lt;?xml version=<span class="str">&quot;1.0&quot;</span> encoding=<span class="str">&quot;utf-8&quot;</span>?&gt;
+&lt;menu xmlns:android=<span class="str">&quot;http://schemas.android.com/apk/res/android&quot;</span>&gt;
+    &lt;group android:checkableBehavior=<span class="str">&quot;single&quot;</span>&gt;
+        &lt;item android:id=<span class="str">&quot;@+id/nav_home&quot;</span>
+            android:icon=<span class="str">&quot;@android:drawable/ic_menu_view&quot;</span>
+            android:title=<span class="str">&quot;Home&quot;</span>/&gt;
+        &lt;item android:id=<span class="str">&quot;@+id/nav_search&quot;</span>
+            android:icon=<span class="str">&quot;@android:drawable/ic_menu_search&quot;</span>
+            android:title=<span class="str">&quot;Search&quot;</span>/&gt;
+        &lt;item android:id=<span class="str">&quot;@+id/nav_profile&quot;</span>
+            android:icon=<span class="str">&quot;@android:drawable/ic_menu_myplaces&quot;</span>
+            android:title=<span class="str">&quot;Profile&quot;</span>/&gt;
+    &lt;/group&gt;
+&lt;/menu&gt;</code></pre></section><section class="section" id="step-4"><h2>Main Activity layout</h2><div class="file">res/layout/activity_main.xml</div><pre><code>&lt;?xml version=<span class="str">&quot;1.0&quot;</span> encoding=<span class="str">&quot;utf-8&quot;</span>?&gt;
+&lt;LinearLayout
+    xmlns:android=<span class="str">&quot;http://schemas.android.com/apk/res/android&quot;</span>
+    xmlns:app=<span class="str">&quot;http://schemas.android.com/apk/res-auto&quot;</span>
+    android:id=<span class="str">&quot;@+id/root&quot;</span>
+    android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+    android:layout_height=<span class="str">&quot;match_parent&quot;</span>
+    android:orientation=<span class="str">&quot;vertical&quot;</span>&gt;
+
+    <span class="comment">&lt;!-- Selected Fragment appears inside this container. --&gt;</span>
+    &lt;FrameLayout
+        android:id=<span class="str">&quot;@+id/fragment_container&quot;</span>
+        android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+        android:layout_height=<span class="str">&quot;0dp&quot;</span>
+        android:layout_weight=<span class="str">&quot;1&quot;</span>/&gt;
+
+    <span class="comment">&lt;!-- Bottom navigation with three menu items. --&gt;</span>
+    &lt;com.google.android.material.bottomnavigation.BottomNavigationView
+        android:id=<span class="str">&quot;@+id/bottomNavigation&quot;</span>
+        android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+        android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+        app:labelVisibilityMode=<span class="str">&quot;labeled&quot;</span>
+        app:menu=<span class="str">&quot;@menu/navigation_menu&quot;</span>/&gt;
+&lt;/LinearLayout&gt;</code></pre></section><section class="section" id="step-5"><h2>Insets helper</h2><p>This small helper handles system-bar and cutout padding on newer Android versions. It assumes the sample root has no original padding.</p><div class="file">InsetsHelper.java</div><pre><code><span class="kw">package</span> com.example.myapp;
+
+<span class="kw">import</span> android.app.Activity;
+<span class="kw">import</span> android.view.View;
+<span class="kw">import</span> androidx.core.graphics.Insets;
+<span class="kw">import</span> androidx.core.view.ViewCompat;
+<span class="kw">import</span> androidx.core.view.WindowCompat;
+<span class="kw">import</span> androidx.core.view.WindowInsetsCompat;
+
+<span class="kw">public</span> <span class="kw">class</span> InsetsHelper {
+
+    <span class="kw">public</span> <span class="kw">static</span> <span class="kw">void</span> apply(Activity activity, View root) {
+
+        <span class="comment">// Keep content away from status bar, navigation bar and cutouts.</span>
+        WindowCompat.setDecorFitsSystemWindows(activity.getWindow(), <span class="kw">false</span>);
+
+        ViewCompat.setOnApplyWindowInsetsListener(root, (view, windowInsets) -&gt; {
+
+            Insets bars = windowInsets.getInsets(
+                    WindowInsetsCompat.Type.systemBars()
+                    | WindowInsetsCompat.Type.displayCutout());
+
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+
+            <span class="comment">// Root already handles these insets. Do not apply them twice.</span>
+            <span class="kw">return</span> WindowInsetsCompat.CONSUMED;
+        });
+
+        ViewCompat.requestApplyInsets(root);
+    }
+}</code></pre></section><section class="section" id="step-6"><h2>MainActivity.java</h2><div class="file">MainActivity.java</div><pre><code><span class="kw">package</span> com.example.myapp;
+
+<span class="kw">import</span> android.os.Bundle;
+<span class="kw">import</span> androidx.appcompat.app.AppCompatActivity;
+<span class="kw">import</span> androidx.fragment.app.Fragment;
+<span class="kw">import</span> com.google.android.material.bottomnavigation.BottomNavigationView;
+
+<span class="kw">public</span> <span class="kw">class</span> MainActivity <span class="kw">extends</span> AppCompatActivity {
+    BottomNavigationView bottomNavigation;
+
+    <span class="kw">int</span> currentItem = R.id.nav_home;
+
+    @Override
+    <span class="kw">protected</span> <span class="kw">void</span> onCreate(Bundle savedInstanceState) {
+        <span class="kw">super</span>.onCreate(savedInstanceState);
+        setContentView(R.layout.activity_main);
+
+        InsetsHelper.apply(<span class="kw">this</span>, findViewById(R.id.root));
+        bottomNavigation = findViewById(R.id.bottomNavigation);
+
+        <span class="kw">if</span> (savedInstanceState == <span class="kw">null</span>) {
+            <span class="comment">// Open Home only on first launch.</span>
+            openScreen(R.id.nav_home);
+        } <span class="kw">else</span> {
+            <span class="comment">// Android restores the existing Fragment automatically.</span>
+            currentItem = savedInstanceState.getInt(
+                    <span class="str">&quot;selected_item&quot;</span>, R.id.nav_home);
+        }
+
+        bottomNavigation.setSelectedItemId(currentItem);
+
+        <span class="comment">// Return true to accept the selected tab.</span>
+        bottomNavigation.setOnItemSelectedListener(
+                item -&gt; openScreen(item.getItemId()));
+    }
+
+    <span class="comment">// Common method to switch between the three Fragments.</span>
+    <span class="kw">private</span> <span class="kw">boolean</span> openScreen(<span class="kw">int</span> id) {
+        Fragment fragment;
+
+        <span class="kw">if</span> (id == R.id.nav_home) {
+            fragment = <span class="kw">new</span> HomeFragment();
+        } <span class="kw">else</span> <span class="kw">if</span> (id == R.id.nav_search) {
+            fragment = <span class="kw">new</span> SearchFragment();
+        } <span class="kw">else</span> <span class="kw">if</span> (id == R.id.nav_profile) {
+            fragment = <span class="kw">new</span> ProfileFragment();
+        } <span class="kw">else</span> {
+            <span class="kw">return</span> <span class="kw">false</span>;
+        }
+
+        <span class="comment">// Do not recreate the already displayed destination.</span>
+        <span class="kw">if</span> (currentItem == id &amp;&amp; getSupportFragmentManager()
+                .findFragmentById(R.id.fragment_container) != <span class="kw">null</span>) {
+            <span class="kw">return</span> <span class="kw">true</span>;
+        }
+
+        getSupportFragmentManager().beginTransaction()
+                .replace(R.id.fragment_container, fragment)
+                .commit();
+
+        currentItem = id;
+        <span class="kw">return</span> <span class="kw">true</span>;
+    }
+
+    <span class="comment">// Save the selected destination when the Activity is recreated.</span>
+    @Override
+    <span class="kw">protected</span> <span class="kw">void</span> onSaveInstanceState(Bundle outState) {
+        outState.putInt(<span class="str">&quot;selected_item&quot;</span>, currentItem);
+        <span class="kw">super</span>.onSaveInstanceState(outState);
+    }
+}</code></pre></section><section class="section" id="step-7"><h2>Explanation</h2><ul><li>FragmentManager replaces the destination inside the FrameLayout; commit applies the transaction.</li><li>Return true for a handled item. The saved destination is restored on activity recreation.</li><li>Do not call addToBackStack for top-level navigation unless a history of tab switches is required.</li><li>BottomNavigationView.setOnItemSelectedListener detects bottom menu selection.</li></ul><p class="note">The example uses replace() for simple navigation. Tab scroll and form state are not retained when switching tabs. For complex navigation consider state-preserving Fragment transactions or Navigation Component. No Android build or device test was performed in this workspace.</p></section><section class="section" id="step-8"><h2>Practical test checklist</h2><ol><li>Launch and confirm Home opens.</li><li>Select Search and Profile, then Home.</li><li>Rotate on Profile and check the selected destination.</li><li>Check system bar spacing in portrait and landscape.</li></ol></section><a class="back" href="../index.html">← All projects</a></main></body></html>
