@@ -1,0 +1,1046 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Login and SMS OTP | DevCode Library</title><link rel="stylesheet" href="../style.css"></head><body><header><div class="wrap"><a class="brand" href="../index.html">DevCode Library</a></div></header><main class="wrap"><a class="back" href="../index.html">← All projects</a><h1>Registration, Login &amp; SMS OTP — without Firebase</h1><div class="intro"><p>Two Android Java reference implementations: server-verified Retrofit API contract and a local-only SIM SMS demonstration. Shared screens, four OTP boxes, app-specific SMS Retriever, manual entry, resend, expiry and logout.</p><nav><h2>Project files and steps</h2><ul><li><a href="#step-1">1. Requirements and two versions</a></li><li><a href="#step-2">2. Gradle and manifest</a></li><li><a href="#step-3">3. Login and registration XML</a></li><li><a href="#step-4">4. OTP, splash and home XML</a></li><li><a href="#step-5">5. Common model and validation</a></li><li><a href="#step-6">6. SharedPrefManager.java — common session</a></li><li><a href="#step-7">7. Four-box OTP input helpers</a></li><li><a href="#step-8">8. App hash for app-specific SMS</a></li><li><a href="#step-9">9. Registration and login Activities</a></li><li><a href="#step-10">10. OtpActivity.java — SMS auto-fill, verify and resend</a></li><li><a href="#step-11">11. Splash and home/logout</a></li><li><a href="#step-12">12. Version A — backend contract and Retrofit</a></li><li><a href="#step-13">13. Version B — local password storage and SIM SMS demo</a></li><li><a href="#step-14">14. Test checklist and important limitations</a></li></ul></nav></div><section class="section" id="step-1"><h2>1. Requirements and two versions</h2><p>Android Java: Splash → Login or Register → four-box SMS OTP → Home. New registration goes directly to Home after successful verification. Login uses email and password followed by a new SMS OTP to the registered number. Logout clears the session.</p><p><strong>Version A:</strong> Retrofit HTTPS API contract; server verifies passwords and OTP and sends SMS through an SMS provider. The sample endpoint paths require your own backend. No live service or server implementation is included.</p><p><strong>Version B:</strong> Multiple local accounts using a private preference file; local password checking, SecureRandom OTP, actual SIM SMS through SmsManager and SMS Retriever for autofill. Only for a controlled practice device and numbers you own or have permission to test. It does not prove account ownership to a trusted server and is not suitable for production. Carrier charges and self-SMS delivery restrictions may apply.</p><p>Both versions use the same screens. Create an Empty Views Activity Java project, package <code>com.example.myapp</code>, minimum SDK 28. Use all common files and exactly one AuthManager implementation. For backend replace the generated base URL and build a server matching the contract. For the local demo add SEND_SMS; do not include this permission in the backend release. No Firebase.</p><p>Use a four-digit OTP as requested for practice. For production prefer stronger OTP length, rate limits and expiry; the backend must enforce them, not the client. Do not store raw passwords or OTP in preferences.</p></section><section class="section" id="step-2"><h2>2. Gradle and manifest</h2><p>Add these dependencies to app-level dependencies; leave generated AppCompat, Activity and AndroidX Core dependencies in place. Google Play services SMS Retriever is not Firebase. The receiver listens only for the app-specific SMS message, so READ_SMS and RECEIVE_SMS are unnecessary.</p><div class="file">app/build.gradle (Groovy)</div><pre><code>implementation &#x27;com.squareup.retrofit2:retrofit:<span class="num">2</span>.<span class="num">11</span>.<span class="num">0</span>&#x27;
+implementation &#x27;com.squareup.retrofit2:converter-gson:<span class="num">2</span>.<span class="num">11</span>.<span class="num">0</span>&#x27;
+implementation &#x27;com.google.android.gms:play-services-auth-api-phone:<span class="num">18</span>.<span class="num">2</span>.<span class="num">0</span>&#x27;</code></pre><div class="file">AndroidManifest.xml (permissions outside application)</div><pre><code>&lt;uses-permission android:name=<span class="str">&quot;android.permission.INTERNET&quot;</span> /&gt;
+
+<span class="comment">&lt;!-- ONLY for the local SIM-SMS demonstration; remove for backend version. --&gt;</span>
+<span class="comment">&lt;!-- &lt;uses-permission android:name=&quot;android.permission.SEND_SMS&quot; /&gt; --&gt;</span></code></pre><div class="file">AndroidManifest.xml (inside application — remove previous launcher entry)</div><pre><code>&lt;activity android:name=<span class="str">&quot;.RegisterActivity&quot;</span> android:exported=<span class="str">&quot;false&quot;</span> /&gt;
+&lt;activity android:name=<span class="str">&quot;.OtpActivity&quot;</span> android:exported=<span class="str">&quot;false&quot;</span> /&gt;
+&lt;activity android:name=<span class="str">&quot;.MainActivity&quot;</span> android:exported=<span class="str">&quot;false&quot;</span> /&gt;
+&lt;activity android:name=<span class="str">&quot;.LoginActivity&quot;</span> android:exported=<span class="str">&quot;false&quot;</span> /&gt;
+&lt;activity android:name=<span class="str">&quot;.SplashActivity&quot;</span> android:exported=<span class="str">&quot;true&quot;</span>&gt;
+    &lt;intent-filter&gt;
+        &lt;action android:name=<span class="str">&quot;android.intent.action.MAIN&quot;</span> /&gt;
+        &lt;category android:name=<span class="str">&quot;android.intent.category.LAUNCHER&quot;</span> /&gt;
+    &lt;/intent-filter&gt;
+&lt;/activity&gt;</code></pre><p>For local version uncomment SEND_SMS and install only in a permitted test setup. Request the runtime permission before sending. SMS permissions are restricted for ordinary Google Play apps. No manifest receiver is required: OtpActivity registers a protected receiver dynamically.</p></section><section class="section" id="step-3"><h2>3. Login and registration XML</h2><p>The registration form includes name, email, mobile (international format, e.g. +91 followed by a valid number), password and confirmation. Login uses email and password only. The OTP is sent to the registered number.</p><div class="file">res/layout/activity_register.xml</div><pre><code>&lt;?xml version=<span class="str">&quot;1.0&quot;</span> encoding=<span class="str">&quot;utf-8&quot;</span>?&gt;
+&lt;ScrollView xmlns:android=<span class="str">&quot;http://schemas.android.com/apk/res/android&quot;</span>
+    android:layout_width=<span class="str">&quot;match_parent&quot;</span> android:layout_height=<span class="str">&quot;match_parent&quot;</span>&gt;
+    &lt;LinearLayout android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+        android:layout_height=<span class="str">&quot;wrap_content&quot;</span> android:orientation=<span class="str">&quot;vertical&quot;</span>
+        android:padding=<span class="str">&quot;20dp&quot;</span>&gt;
+        &lt;TextView android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+            android:layout_height=<span class="str">&quot;wrap_content&quot;</span> android:textSize=<span class="str">&quot;24sp&quot;</span>
+            android:text=<span class="str">&quot;Create account&quot;</span> /&gt;
+        &lt;EditText android:id=<span class="str">&quot;@+id/etName&quot;</span> android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+            android:layout_height=<span class="str">&quot;wrap_content&quot;</span> android:hint=<span class="str">&quot;Full name&quot;</span>
+            android:inputType=<span class="str">&quot;textPersonName&quot;</span> /&gt;
+        &lt;EditText android:id=<span class="str">&quot;@+id/etEmail&quot;</span> android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+            android:layout_height=<span class="str">&quot;wrap_content&quot;</span> android:hint=<span class="str">&quot;Email&quot;</span>
+            android:inputType=<span class="str">&quot;textEmailAddress&quot;</span> /&gt;
+        &lt;EditText android:id=<span class="str">&quot;@+id/etMobile&quot;</span> android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+            android:layout_height=<span class="str">&quot;wrap_content&quot;</span> android:hint=<span class="str">&quot;Mobile including country code&quot;</span>
+            android:inputType=<span class="str">&quot;phone&quot;</span> /&gt;
+        &lt;EditText android:id=<span class="str">&quot;@+id/etPassword&quot;</span> android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+            android:layout_height=<span class="str">&quot;wrap_content&quot;</span> android:hint=<span class="str">&quot;Password&quot;</span>
+            android:inputType=<span class="str">&quot;textPassword&quot;</span> /&gt;
+        &lt;EditText android:id=<span class="str">&quot;@+id/etConfirm&quot;</span> android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+            android:layout_height=<span class="str">&quot;wrap_content&quot;</span> android:hint=<span class="str">&quot;Confirm password&quot;</span>
+            android:inputType=<span class="str">&quot;textPassword&quot;</span> /&gt;
+        &lt;Button android:id=<span class="str">&quot;@+id/btnRegister&quot;</span> android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+            android:layout_height=<span class="str">&quot;wrap_content&quot;</span> android:text=<span class="str">&quot;Register and send SMS&quot;</span> /&gt;
+    &lt;/LinearLayout&gt;
+&lt;/ScrollView&gt;</code></pre><div class="file">res/layout/activity_login.xml</div><pre><code>&lt;?xml version=<span class="str">&quot;1.0&quot;</span> encoding=<span class="str">&quot;utf-8&quot;</span>?&gt;
+&lt;ScrollView xmlns:android=<span class="str">&quot;http://schemas.android.com/apk/res/android&quot;</span>
+    android:layout_width=<span class="str">&quot;match_parent&quot;</span> android:layout_height=<span class="str">&quot;match_parent&quot;</span>&gt;
+    &lt;LinearLayout android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+        android:layout_height=<span class="str">&quot;wrap_content&quot;</span> android:orientation=<span class="str">&quot;vertical&quot;</span>
+        android:padding=<span class="str">&quot;20dp&quot;</span>&gt;
+        &lt;TextView android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+            android:layout_height=<span class="str">&quot;wrap_content&quot;</span> android:textSize=<span class="str">&quot;24sp&quot;</span>
+            android:text=<span class="str">&quot;Login&quot;</span> /&gt;
+        &lt;EditText android:id=<span class="str">&quot;@+id/etEmail&quot;</span> android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+            android:layout_height=<span class="str">&quot;wrap_content&quot;</span> android:hint=<span class="str">&quot;Email&quot;</span>
+            android:inputType=<span class="str">&quot;textEmailAddress&quot;</span> /&gt;
+        &lt;EditText android:id=<span class="str">&quot;@+id/etPassword&quot;</span> android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+            android:layout_height=<span class="str">&quot;wrap_content&quot;</span> android:hint=<span class="str">&quot;Password&quot;</span>
+            android:inputType=<span class="str">&quot;textPassword&quot;</span> /&gt;
+        &lt;Button android:id=<span class="str">&quot;@+id/btnLogin&quot;</span> android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+            android:layout_height=<span class="str">&quot;wrap_content&quot;</span> android:text=<span class="str">&quot;Login and send SMS&quot;</span> /&gt;
+        &lt;Button android:id=<span class="str">&quot;@+id/btnCreate&quot;</span> android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+            android:layout_height=<span class="str">&quot;wrap_content&quot;</span> android:text=<span class="str">&quot;Create account&quot;</span> /&gt;
+    &lt;/LinearLayout&gt;
+&lt;/ScrollView&gt;</code></pre></section><section class="section" id="step-4"><h2>4. OTP, splash and home XML</h2><p>Four independent numeric EditTexts are managed by OtpHelper. Do not use maxLength=1 on them: the helper distributes pasted digits and trims each box. Home shows the verified profile and logout.</p><div class="file">res/layout/activity_otp.xml</div><pre><code>&lt;?xml version=<span class="str">&quot;1.0&quot;</span> encoding=<span class="str">&quot;utf-8&quot;</span>?&gt;
+&lt;LinearLayout xmlns:android=<span class="str">&quot;http://schemas.android.com/apk/res/android&quot;</span>
+    android:layout_width=<span class="str">&quot;match_parent&quot;</span> android:layout_height=<span class="str">&quot;match_parent&quot;</span>
+    android:orientation=<span class="str">&quot;vertical&quot;</span> android:padding=<span class="str">&quot;20dp&quot;</span>&gt;
+    &lt;TextView android:id=<span class="str">&quot;@+id/txtMessage&quot;</span> android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+        android:layout_height=<span class="str">&quot;wrap_content&quot;</span> android:text=<span class="str">&quot;Enter the four-digit SMS code&quot;</span> /&gt;
+    &lt;LinearLayout android:layout_width=<span class="str">&quot;match_parent&quot;</span> android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+        android:orientation=<span class="str">&quot;horizontal&quot;</span>&gt;
+        &lt;com.example.myapp.OtpDigitEditText android:id=<span class="str">&quot;@+id/otp1&quot;</span>
+            android:layout_width=<span class="str">&quot;0dp&quot;</span> android:layout_weight=<span class="str">&quot;1&quot;</span>
+            android:layout_height=<span class="str">&quot;56dp&quot;</span> android:gravity=<span class="str">&quot;center&quot;</span>
+            android:inputType=<span class="str">&quot;number&quot;</span> android:textSize=<span class="str">&quot;24sp&quot;</span>
+            android:singleLine=<span class="str">&quot;true&quot;</span> android:selectAllOnFocus=<span class="str">&quot;true&quot;</span>
+            android:contentDescription=<span class="str">&quot;OTP digit 1&quot;</span> /&gt;
+        &lt;com.example.myapp.OtpDigitEditText android:id=<span class="str">&quot;@+id/otp2&quot;</span>
+            android:layout_width=<span class="str">&quot;0dp&quot;</span> android:layout_weight=<span class="str">&quot;1&quot;</span>
+            android:layout_height=<span class="str">&quot;56dp&quot;</span> android:gravity=<span class="str">&quot;center&quot;</span>
+            android:inputType=<span class="str">&quot;number&quot;</span> android:textSize=<span class="str">&quot;24sp&quot;</span>
+            android:singleLine=<span class="str">&quot;true&quot;</span> android:selectAllOnFocus=<span class="str">&quot;true&quot;</span>
+            android:contentDescription=<span class="str">&quot;OTP digit 2&quot;</span> /&gt;
+        &lt;com.example.myapp.OtpDigitEditText android:id=<span class="str">&quot;@+id/otp3&quot;</span>
+            android:layout_width=<span class="str">&quot;0dp&quot;</span> android:layout_weight=<span class="str">&quot;1&quot;</span>
+            android:layout_height=<span class="str">&quot;56dp&quot;</span> android:gravity=<span class="str">&quot;center&quot;</span>
+            android:inputType=<span class="str">&quot;number&quot;</span> android:textSize=<span class="str">&quot;24sp&quot;</span>
+            android:singleLine=<span class="str">&quot;true&quot;</span> android:selectAllOnFocus=<span class="str">&quot;true&quot;</span>
+            android:contentDescription=<span class="str">&quot;OTP digit 3&quot;</span> /&gt;
+        &lt;com.example.myapp.OtpDigitEditText android:id=<span class="str">&quot;@+id/otp4&quot;</span>
+            android:layout_width=<span class="str">&quot;0dp&quot;</span> android:layout_weight=<span class="str">&quot;1&quot;</span>
+            android:layout_height=<span class="str">&quot;56dp&quot;</span> android:gravity=<span class="str">&quot;center&quot;</span>
+            android:inputType=<span class="str">&quot;number&quot;</span> android:textSize=<span class="str">&quot;24sp&quot;</span>
+            android:singleLine=<span class="str">&quot;true&quot;</span> android:selectAllOnFocus=<span class="str">&quot;true&quot;</span>
+            android:contentDescription=<span class="str">&quot;OTP digit 4&quot;</span> /&gt;
+    &lt;/LinearLayout&gt;
+    &lt;Button android:id=<span class="str">&quot;@+id/btnVerify&quot;</span> android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+        android:layout_height=<span class="str">&quot;wrap_content&quot;</span> android:text=<span class="str">&quot;Verify and continue&quot;</span> android:enabled=<span class="str">&quot;false&quot;</span> /&gt;
+    &lt;Button android:id=<span class="str">&quot;@+id/btnResend&quot;</span> android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+        android:layout_height=<span class="str">&quot;wrap_content&quot;</span> android:text=<span class="str">&quot;Send / Resend OTP&quot;</span> /&gt;
+&lt;/LinearLayout&gt;</code></pre><div class="file">res/layout/activity_splash.xml</div><pre><code>&lt;?xml version=<span class="str">&quot;1.0&quot;</span> encoding=<span class="str">&quot;utf-8&quot;</span>?&gt;
+&lt;FrameLayout xmlns:android=<span class="str">&quot;http://schemas.android.com/apk/res/android&quot;</span>
+    android:layout_width=<span class="str">&quot;match_parent&quot;</span> android:layout_height=<span class="str">&quot;match_parent&quot;</span>&gt;
+    &lt;ProgressBar android:layout_width=<span class="str">&quot;wrap_content&quot;</span> android:layout_height=<span class="str">&quot;wrap_content&quot;</span>
+        android:layout_gravity=<span class="str">&quot;center&quot;</span> /&gt;
+&lt;/FrameLayout&gt;</code></pre><div class="file">res/layout/activity_main.xml</div><pre><code>&lt;?xml version=<span class="str">&quot;1.0&quot;</span> encoding=<span class="str">&quot;utf-8&quot;</span>?&gt;
+&lt;ScrollView xmlns:android=<span class="str">&quot;http://schemas.android.com/apk/res/android&quot;</span>
+    android:layout_width=<span class="str">&quot;match_parent&quot;</span> android:layout_height=<span class="str">&quot;match_parent&quot;</span>&gt;
+    &lt;LinearLayout android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+        android:layout_height=<span class="str">&quot;wrap_content&quot;</span> android:orientation=<span class="str">&quot;vertical&quot;</span>
+        android:padding=<span class="str">&quot;20dp&quot;</span>&gt;
+        &lt;TextView android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+            android:layout_height=<span class="str">&quot;wrap_content&quot;</span> android:textSize=<span class="str">&quot;24sp&quot;</span>
+            android:text=<span class="str">&quot;Home&quot;</span> /&gt;
+        &lt;TextView android:id=<span class="str">&quot;@+id/txtProfile&quot;</span> android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+            android:layout_height=<span class="str">&quot;wrap_content&quot;</span> android:textSize=<span class="str">&quot;20sp&quot;</span> /&gt;
+        &lt;Button android:id=<span class="str">&quot;@+id/btnLogout&quot;</span> android:layout_width=<span class="str">&quot;match_parent&quot;</span>
+            android:layout_height=<span class="str">&quot;wrap_content&quot;</span> android:text=<span class="str">&quot;Logout&quot;</span> /&gt;
+    &lt;/LinearLayout&gt;
+&lt;/ScrollView&gt;</code></pre></section><section class="section" id="step-5"><h2>5. Common model and validation</h2><p>AuthResult is the data contract shared by both AuthManager implementations. The callback returns either an authentication result or an error message. Validation runs locally for UI feedback; backend must repeat all checks.</p><div class="file">AuthResult.java</div><pre><code><span class="kw">package</span> com.example.myapp;
+
+<span class="kw">public</span> <span class="kw">class</span> AuthResult {
+    <span class="kw">public</span> String challengeId;
+    <span class="kw">public</span> String mobile;
+    <span class="kw">public</span> String name;
+    <span class="kw">public</span> String email;
+    <span class="kw">public</span> String token;
+}</code></pre><div class="file">ValidationHelper.java</div><pre><code><span class="kw">package</span> com.example.myapp;
+
+<span class="kw">import</span> android.util.Patterns;
+
+<span class="kw">public</span> <span class="kw">class</span> ValidationHelper {
+
+    <span class="kw">public</span> <span class="kw">static</span> <span class="kw">boolean</span> email(String value) {
+        <span class="kw">return</span> Patterns.EMAIL_ADDRESS.matcher(value).matches();
+    }
+
+    <span class="kw">public</span> <span class="kw">static</span> <span class="kw">boolean</span> mobile(String value) {
+        <span class="kw">return</span> value.matches(<span class="str">&quot;\\+[1-9][0-9]{7,14}&quot;</span>);
+    }
+
+    <span class="kw">public</span> <span class="kw">static</span> <span class="kw">boolean</span> password(String value) {
+        <span class="kw">return</span> value.length() &gt;= <span class="num">8</span>;
+    }
+
+    <span class="kw">public</span> <span class="kw">static</span> <span class="kw">boolean</span> otp(String value) {
+        <span class="kw">return</span> value.matches(<span class="str">&quot;[0-9]{4}&quot;</span>);
+    }
+}</code></pre></section><section class="section" id="step-6"><h2>6. SharedPrefManager.java — common session</h2><p>Backend tokens stay in process memory for this reference, not in plain preferences; restarting the app requires login again in backend mode. In local demo only, store the local profile and demo session flag so Splash can restore it. The persistent local flag is not a security boundary. Logout clears the corresponding session. Backend token persistence, refresh and secure storage are beyond this simple reference.</p><div class="file">SharedPrefManager.java</div><pre><code><span class="kw">package</span> com.example.myapp;
+
+<span class="kw">import</span> android.content.Context;
+<span class="kw">import</span> android.content.SharedPreferences;
+<span class="kw">import</span> com.google.gson.Gson;
+
+<span class="kw">public</span> <span class="kw">class</span> SharedPrefManager {
+
+    <span class="kw">private</span> <span class="kw">final</span> SharedPreferences pref;
+    <span class="kw">private</span> <span class="kw">static</span> AuthResult remoteSession;
+
+    <span class="kw">public</span> SharedPrefManager(Context context) {
+        pref = context.getSharedPreferences(<span class="str">&quot;auth_session&quot;</span>, Context.MODE_PRIVATE);
+    }
+
+    <span class="kw">public</span> <span class="kw">void</span> save(AuthResult result) {
+        <span class="kw">if</span> (AuthManager.LOCAL) {
+            <span class="comment">// Local-demo profile only. Do not persist password or OTP.</span>
+            pref.edit().putString(<span class="str">&quot;profile&quot;</span>, <span class="kw">new</span> Gson().toJson(result)).apply();
+        } <span class="kw">else</span> {
+            remoteSession = result;
+        }
+    }
+
+    <span class="kw">public</span> AuthResult get() {
+        <span class="kw">if</span> (!AuthManager.LOCAL) <span class="kw">return</span> remoteSession;
+        String json = pref.getString(<span class="str">&quot;profile&quot;</span>, <span class="kw">null</span>);
+        <span class="kw">return</span> json == <span class="kw">null</span> ? <span class="kw">null</span> : <span class="kw">new</span> Gson().fromJson(json, AuthResult.<span class="kw">class</span>);
+    }
+
+    <span class="kw">public</span> <span class="kw">void</span> clear() {
+        remoteSession = <span class="kw">null</span>;
+        pref.edit().clear().apply();
+    }
+}</code></pre></section><section class="section" id="step-7"><h2>7. Four-box OTP input helpers</h2><p>TextWatcher distributes typed or pasted numeric digits across the four boxes and moves focus forward. A custom EditText intercepts backspace on an empty field for physical and normal soft-keyboard deletion. Verification remains an explicit button tap.</p><div class="file">OtpDigitEditText.java</div><pre><code><span class="kw">package</span> com.example.myapp;
+
+<span class="kw">import</span> android.content.Context;
+<span class="kw">import</span> android.util.AttributeSet;
+<span class="kw">import</span> android.view.KeyEvent;
+<span class="kw">import</span> android.view.inputmethod.EditorInfo;
+<span class="kw">import</span> android.view.inputmethod.InputConnection;
+<span class="kw">import</span> android.view.inputmethod.InputConnectionWrapper;
+<span class="kw">import</span> androidx.appcompat.widget.AppCompatEditText;
+
+<span class="kw">public</span> <span class="kw">class</span> OtpDigitEditText <span class="kw">extends</span> AppCompatEditText {
+
+    Runnable previous;
+
+    <span class="kw">public</span> OtpDigitEditText(Context c, AttributeSet a) {
+        <span class="kw">super</span>(c, a);
+    }
+
+    @Override
+    <span class="kw">public</span> InputConnection onCreateInputConnection(EditorInfo info) {
+
+        InputConnection base = <span class="kw">super</span>.onCreateInputConnection(info);
+        <span class="kw">if</span> (base == <span class="kw">null</span>) <span class="kw">return</span> <span class="kw">null</span>;
+
+        <span class="kw">return</span> <span class="kw">new</span> InputConnectionWrapper(base, <span class="kw">false</span>) {
+            @Override
+            <span class="kw">public</span> <span class="kw">boolean</span> deleteSurroundingText(<span class="kw">int</span> before, <span class="kw">int</span> after) {
+                <span class="kw">if</span> (before &gt; <span class="num">0</span> &amp;&amp; handleEmptyDelete()) <span class="kw">return</span> <span class="kw">true</span>;
+                <span class="kw">return</span> <span class="kw">super</span>.deleteSurroundingText(before, after);
+            }
+
+            @Override
+            <span class="kw">public</span> <span class="kw">boolean</span> deleteSurroundingTextInCodePoints(<span class="kw">int</span> before, <span class="kw">int</span> after) {
+                <span class="kw">if</span> (before &gt; <span class="num">0</span> &amp;&amp; handleEmptyDelete()) <span class="kw">return</span> <span class="kw">true</span>;
+                <span class="kw">return</span> <span class="kw">super</span>.deleteSurroundingTextInCodePoints(before, after);
+            }
+
+            @Override
+            <span class="kw">public</span> <span class="kw">boolean</span> sendKeyEvent(KeyEvent event) {
+                <span class="kw">if</span> (event.getKeyCode() == KeyEvent.KEYCODE_DEL
+                        &amp;&amp; event.getAction() == KeyEvent.ACTION_DOWN
+                        &amp;&amp; handleEmptyDelete()) <span class="kw">return</span> <span class="kw">true</span>;
+                <span class="kw">return</span> <span class="kw">super</span>.sendKeyEvent(event);
+            }
+        };
+    }
+
+    @Override
+    <span class="kw">public</span> <span class="kw">boolean</span> onKeyDown(<span class="kw">int</span> keyCode, KeyEvent event) {
+        <span class="kw">if</span> (keyCode == KeyEvent.KEYCODE_DEL &amp;&amp; handleEmptyDelete()) <span class="kw">return</span> <span class="kw">true</span>;
+        <span class="kw">return</span> <span class="kw">super</span>.onKeyDown(keyCode, event);
+    }
+
+    <span class="kw">private</span> <span class="kw">boolean</span> handleEmptyDelete() {
+        <span class="kw">if</span> (length() == <span class="num">0</span> &amp;&amp; previous != <span class="kw">null</span>) {
+            previous.run();
+            <span class="kw">return</span> <span class="kw">true</span>;
+        }
+        <span class="kw">return</span> <span class="kw">false</span>;
+    }
+}</code></pre><div class="file">OtpHelper.java</div><pre><code><span class="kw">package</span> com.example.myapp;
+
+<span class="kw">import</span> android.text.Editable;
+<span class="kw">import</span> android.text.TextWatcher;
+<span class="kw">import</span> android.widget.Button;
+
+<span class="kw">public</span> <span class="kw">class</span> OtpHelper {
+
+    <span class="kw">private</span> <span class="kw">final</span> OtpDigitEditText[] boxes;
+    <span class="kw">private</span> <span class="kw">final</span> Button verify;
+    <span class="kw">private</span> <span class="kw">boolean</span> changing = <span class="kw">false</span>;
+
+    <span class="kw">public</span> OtpHelper(OtpDigitEditText[] boxes, Button verify) {
+
+        <span class="kw">this</span>.boxes = boxes;
+        <span class="kw">this</span>.verify = verify;
+
+        <span class="kw">for</span> (<span class="kw">int</span> i = <span class="num">0</span>; i &lt; boxes.length; i++) {
+
+            <span class="kw">final</span> <span class="kw">int</span> index = i;
+
+            <span class="kw">if</span> (i &gt; <span class="num">0</span>) boxes[i].previous = () -&gt; {
+                boxes[index - <span class="num">1</span>].requestFocus();
+                boxes[index - <span class="num">1</span>].setText(<span class="str">&quot;&quot;</span>);
+            };
+
+            boxes[i].addTextChangedListener(<span class="kw">new</span> TextWatcher() {
+                <span class="kw">public</span> <span class="kw">void</span> beforeTextChanged(CharSequence s, <span class="kw">int</span> a, <span class="kw">int</span> c, <span class="kw">int</span> f) {}
+                <span class="kw">public</span> <span class="kw">void</span> onTextChanged(CharSequence s, <span class="kw">int</span> a, <span class="kw">int</span> b, <span class="kw">int</span> c) {}
+
+                <span class="kw">public</span> <span class="kw">void</span> afterTextChanged(Editable s) {
+                    <span class="kw">if</span> (changing) <span class="kw">return</span>;
+                    String digits = s.toString().replaceAll(<span class="str">&quot;[^0-9]&quot;</span>, <span class="str">&quot;&quot;</span>);
+                    <span class="kw">if</span> (!digits.isEmpty()) {
+                        distribute(index, digits);
+                    } <span class="kw">else</span> {
+                        updateButton();
+                    }
+                }
+            });
+        }
+        updateButton();
+    }
+
+    <span class="kw">private</span> <span class="kw">void</span> distribute(<span class="kw">int</span> start, String digits) {
+
+        changing = <span class="kw">true</span>;
+
+        <span class="comment">// A full pasted code starts from the first box.</span>
+        <span class="kw">if</span> (digits.length() == <span class="num">4</span>) start = <span class="num">0</span>;
+
+        boxes[start].setText(String.valueOf(digits.charAt(<span class="num">0</span>)));
+
+        <span class="kw">int</span> end = start;
+        <span class="kw">for</span> (<span class="kw">int</span> i = <span class="num">1</span>; i &lt; digits.length() &amp;&amp; start + i &lt; <span class="num">4</span>; i++) {
+            end = start + i;
+            boxes[end].setText(String.valueOf(digits.charAt(i)));
+        }
+
+        boxes[Math.min(end + <span class="num">1</span>, <span class="num">3</span>)].requestFocus();
+
+        changing = <span class="kw">false</span>;
+        updateButton();
+    }
+
+    <span class="kw">public</span> <span class="kw">void</span> fill(String code) {
+        <span class="kw">if</span> (ValidationHelper.otp(code)) distribute(<span class="num">0</span>, code);
+    }
+
+    <span class="kw">public</span> <span class="kw">void</span> clear() {
+        changing = <span class="kw">true</span>;
+        <span class="kw">for</span> (OtpDigitEditText box : boxes) box.setText(<span class="str">&quot;&quot;</span>);
+        changing = <span class="kw">false</span>;
+        boxes[<span class="num">0</span>].requestFocus();
+        updateButton();
+    }
+
+    <span class="kw">public</span> String getCode() {
+        StringBuilder result = <span class="kw">new</span> StringBuilder();
+        <span class="kw">for</span> (OtpDigitEditText box : boxes) result.append(box.getText());
+        <span class="kw">return</span> result.toString();
+    }
+
+    <span class="kw">public</span> <span class="kw">void</span> updateButton() {
+        <span class="kw">boolean</span> complete = <span class="kw">true</span>;
+        <span class="kw">for</span> (OtpDigitEditText box : boxes) {
+            <span class="kw">if</span> (!box.getText().toString().matches(<span class="str">&quot;[0-9]&quot;</span>)) complete = <span class="kw">false</span>;
+        }
+        verify.setEnabled(complete);
+    }
+}</code></pre></section><section class="section" id="step-8"><h2>8. App hash for app-specific SMS</h2><p>Both versions use the Google SMS Retriever API, not Firebase or unrestricted inbox access. The signing-certificate/package hash must match the installed build. A backend must use its known approved app hash; the local demo computes it from the signing certificate. The example uses a single signer. Debug and release hashes differ.</p><div class="file">AppHash.java</div><pre><code><span class="kw">package</span> com.example.myapp;
+
+<span class="kw">import</span> android.content.Context;
+<span class="kw">import</span> android.content.pm.PackageInfo;
+<span class="kw">import</span> android.content.pm.PackageManager;
+<span class="kw">import</span> android.content.pm.Signature;
+<span class="kw">import</span> android.util.Base64;
+<span class="kw">import</span> java.nio.charset.StandardCharsets;
+<span class="kw">import</span> java.security.MessageDigest;
+<span class="kw">import</span> java.util.Arrays;
+
+<span class="kw">public</span> <span class="kw">class</span> AppHash {
+
+    <span class="kw">public</span> <span class="kw">static</span> String get(Context context) throws Exception {
+        PackageInfo info = context.getPackageManager().getPackageInfo(
+                context.getPackageName(),
+                PackageManager.GET_SIGNING_CERTIFICATES
+        );
+
+        Signature[] signatures = info.signingInfo.getApkContentsSigners();
+        <span class="kw">if</span> (signatures.length != <span class="num">1</span>) {
+            <span class="kw">throw</span> <span class="kw">new</span> IllegalStateException(<span class="str">&quot;Use a single-signer test build&quot;</span>);
+        }
+
+        String appInfo = context.getPackageName() + <span class="str">&quot; &quot;</span> + signatures[<span class="num">0</span>].toCharsString();
+        byte[] digest = MessageDigest.getInstance(<span class="str">&quot;SHA-256&quot;</span>)
+                .digest(appInfo.getBytes(StandardCharsets.UTF_8));
+
+        String hash = Base64.encodeToString(Arrays.copyOf(digest, <span class="num">9</span>),
+                Base64.NO_PADDING | Base64.NO_WRAP);
+
+        <span class="kw">return</span> hash.substring(<span class="num">0</span>, <span class="num">11</span>);
+    }
+}</code></pre><p>Message format: <code>&lt;#&gt; DevCode code: 1234</code> followed by a newline and the 11-character app hash. Google Play services must be available. Use manual entry if SMS Retriever is unavailable or the message arrives on a different device.</p></section><section class="section" id="step-9"><h2>9. Registration and login Activities</h2><p>Both screens validate inputs and call the selected AuthManager. Registration creates a pending challenge; credentials are not activated until verification. Login validates credentials first and obtains the challenge associated with the registered phone. The SMS is sent after the OTP screen starts listening, preventing premature arrival.</p><div class="file">RegisterActivity.java</div><pre><code><span class="kw">package</span> com.example.myapp;
+
+<span class="kw">import</span> android.content.Intent;
+<span class="kw">import</span> android.os.Bundle;
+<span class="kw">import</span> android.widget.EditText;
+<span class="kw">import</span> android.widget.Button;
+<span class="kw">import</span> android.widget.Toast;
+<span class="kw">import</span> androidx.appcompat.app.AppCompatActivity;
+
+<span class="kw">public</span> <span class="kw">class</span> RegisterActivity <span class="kw">extends</span> AppCompatActivity {
+
+    AuthManager auth;
+    Button button;
+
+    @Override
+    <span class="kw">protected</span> <span class="kw">void</span> onCreate(Bundle state) {
+        <span class="kw">super</span>.onCreate(state);
+        setContentView(R.layout.activity_register);
+        auth = <span class="kw">new</span> AuthManager(<span class="kw">this</span>);
+        button = findViewById(R.id.btnRegister);
+        button.setOnClickListener(v -&gt; register());
+    }
+
+    String text(<span class="kw">int</span> id) {
+        <span class="kw">return</span> ((EditText) findViewById(id)).getText().toString();
+    }
+
+    <span class="kw">void</span> register() {
+        String name = text(R.id.etName).trim();
+        String email = text(R.id.etEmail).trim();
+        String mobile = text(R.id.etMobile).trim();
+        String password = text(R.id.etPassword);
+
+        <span class="kw">if</span> (name.isEmpty() || !ValidationHelper.email(email)
+                || !ValidationHelper.mobile(mobile)
+                || !ValidationHelper.password(password)
+                || !password.equals(text(R.id.etConfirm))) {
+
+            Toast.makeText(<span class="kw">this</span>, <span class="str">&quot;Check name, email, mobile and passwords&quot;</span>, Toast.LENGTH_LONG).show();
+            <span class="kw">return</span>;
+        }
+
+        button.setEnabled(<span class="kw">false</span>);
+        auth.register(name, email, mobile, password, (result, error) -&gt; {
+            <span class="kw">if</span> (isDestroyed()) <span class="kw">return</span>;
+            button.setEnabled(<span class="kw">true</span>);
+            <span class="kw">if</span> (result == <span class="kw">null</span>) {
+                Toast.makeText(<span class="kw">this</span>, error, Toast.LENGTH_LONG).show();
+                <span class="kw">return</span>;
+            }
+            Intent intent = <span class="kw">new</span> Intent(<span class="kw">this</span>, OtpActivity.<span class="kw">class</span>);
+            intent.putExtra(<span class="str">&quot;challengeId&quot;</span>, result.challengeId);
+            startActivity(intent);
+        });
+    }
+}</code></pre><div class="file">LoginActivity.java</div><pre><code><span class="kw">package</span> com.example.myapp;
+
+<span class="kw">import</span> android.content.Intent;
+<span class="kw">import</span> android.os.Bundle;
+<span class="kw">import</span> android.widget.EditText;
+<span class="kw">import</span> android.widget.Button;
+<span class="kw">import</span> android.widget.Toast;
+<span class="kw">import</span> androidx.appcompat.app.AppCompatActivity;
+
+<span class="kw">public</span> <span class="kw">class</span> LoginActivity <span class="kw">extends</span> AppCompatActivity {
+
+    AuthManager auth;
+    Button button;
+
+    @Override
+    <span class="kw">protected</span> <span class="kw">void</span> onCreate(Bundle state) {
+        <span class="kw">super</span>.onCreate(state);
+        setContentView(R.layout.activity_login);
+        auth = <span class="kw">new</span> AuthManager(<span class="kw">this</span>);
+        button = findViewById(R.id.btnLogin);
+        button.setOnClickListener(v -&gt; login());
+        findViewById(R.id.btnCreate).setOnClickListener(v -&gt;
+                startActivity(<span class="kw">new</span> Intent(<span class="kw">this</span>, RegisterActivity.<span class="kw">class</span>)));
+    }
+
+    <span class="kw">void</span> login() {
+        String email = ((EditText) findViewById(R.id.etEmail))
+                .getText().toString().trim();
+        String password = ((EditText) findViewById(R.id.etPassword))
+                .getText().toString();
+
+        <span class="kw">if</span> (!ValidationHelper.email(email) || password.isEmpty()) {
+            Toast.makeText(<span class="kw">this</span>, <span class="str">&quot;Enter email and password&quot;</span>, Toast.LENGTH_SHORT).show();
+            <span class="kw">return</span>;
+        }
+
+        button.setEnabled(<span class="kw">false</span>);
+        auth.login(email, password, (result, error) -&gt; {
+            <span class="kw">if</span> (isDestroyed()) <span class="kw">return</span>;
+            button.setEnabled(<span class="kw">true</span>);
+            <span class="kw">if</span> (result == <span class="kw">null</span>) {
+                Toast.makeText(<span class="kw">this</span>, error, Toast.LENGTH_LONG).show();
+                <span class="kw">return</span>;
+            }
+            Intent intent = <span class="kw">new</span> Intent(<span class="kw">this</span>, OtpActivity.<span class="kw">class</span>);
+            intent.putExtra(<span class="str">&quot;challengeId&quot;</span>, result.challengeId);
+            startActivity(intent);
+        });
+    }
+}</code></pre></section><section class="section" id="step-10"><h2>10. OtpActivity.java — SMS auto-fill, verify and resend</h2><p>Listen for the app-specific SMS before sending, then extract only the expected four-digit code and fill all fields. OTP is not automatically verified. Version A sends via backend; Version B asks for SEND_SMS permission and delegates to SmsManager. Explicit resend is rate-limited by the selected AuthManager/server. SMS delivery is not guaranteed. Receiver uses a Google Play services sender permission and is unregistered on destroy.</p><div class="file">OtpActivity.java</div><pre><code><span class="kw">package</span> com.example.myapp;
+
+<span class="kw">import</span> android.Manifest;
+<span class="kw">import</span> android.content.BroadcastReceiver;
+<span class="kw">import</span> android.content.Context;
+<span class="kw">import</span> android.content.Intent;
+<span class="kw">import</span> android.content.IntentFilter;
+<span class="kw">import</span> android.content.pm.PackageManager;
+<span class="kw">import</span> android.os.Bundle;
+<span class="kw">import</span> android.widget.Button;
+<span class="kw">import</span> android.widget.TextView;
+<span class="kw">import</span> androidx.activity.result.ActivityResultLauncher;
+<span class="kw">import</span> androidx.activity.result.contract.ActivityResultContracts;
+<span class="kw">import</span> androidx.appcompat.app.AppCompatActivity;
+<span class="kw">import</span> androidx.core.content.ContextCompat;
+<span class="kw">import</span> com.google.android.gms.auth.api.phone.SmsRetriever;
+<span class="kw">import</span> com.google.android.gms.common.api.Status;
+<span class="kw">import</span> com.google.android.gms.common.api.CommonStatusCodes;
+<span class="kw">import</span> java.util.regex.Pattern;
+<span class="kw">import</span> java.util.regex.Matcher;
+
+<span class="kw">public</span> <span class="kw">class</span> OtpActivity <span class="kw">extends</span> AppCompatActivity {
+
+    AuthManager auth;
+    OtpHelper otp;
+    TextView message;
+    Button verify, resend;
+    String challenge;
+    <span class="kw">boolean</span> busy;
+
+    <span class="kw">private</span> <span class="kw">final</span> BroadcastReceiver smsReceiver = <span class="kw">new</span> BroadcastReceiver() {
+
+        @Override
+        <span class="kw">public</span> <span class="kw">void</span> onReceive(Context context, Intent intent) {
+            <span class="kw">if</span> (!SmsRetriever.SMS_RETRIEVED_ACTION.equals(intent.getAction())) <span class="kw">return</span>;
+
+            Bundle extras = intent.getExtras();
+            <span class="kw">if</span> (extras == <span class="kw">null</span>) <span class="kw">return</span>;
+
+            Status status = (Status) extras.get(SmsRetriever.EXTRA_STATUS);
+            <span class="kw">if</span> (status == <span class="kw">null</span>) <span class="kw">return</span>;
+
+            <span class="kw">if</span> (status.getStatusCode() == CommonStatusCodes.SUCCESS) {
+                String sms = extras.getString(SmsRetriever.EXTRA_SMS_MESSAGE);
+                <span class="kw">if</span> (sms != <span class="kw">null</span>) {
+                    Matcher m = Pattern.compile(<span class="str">&quot;DevCode code: ([0-9]{4})(?![0-9])&quot;</span>)
+                            .matcher(sms);
+                    <span class="kw">if</span> (m.find()) {
+                        otp.fill(m.group(<span class="num">1</span>));
+                        message.setText(<span class="str">&quot;Code filled. Tap Verify to continue.&quot;</span>);
+                    }
+                }
+            } <span class="kw">else</span> <span class="kw">if</span> (status.getStatusCode() == CommonStatusCodes.TIMEOUT) {
+                message.setText(<span class="str">&quot;Autofill timed out. Enter the code manually or resend.&quot;</span>);
+            }
+        }
+    };
+
+    <span class="kw">private</span> <span class="kw">final</span> ActivityResultLauncher&lt;String&gt; permission =
+            registerForActivityResult(
+                    <span class="kw">new</span> ActivityResultContracts.RequestPermission(),
+                    granted -&gt; {
+                        <span class="kw">if</span> (granted) startSend();
+                        <span class="kw">else</span> {
+                            busy = <span class="kw">false</span>;
+                            resend.setEnabled(<span class="kw">true</span>);
+                            message.setText(<span class="str">&quot;SMS permission denied. Use a permitted test device.&quot;</span>);
+                        }
+                    });
+
+    @Override
+    <span class="kw">protected</span> <span class="kw">void</span> onCreate(Bundle state) {
+        <span class="kw">super</span>.onCreate(state);
+        setContentView(R.layout.activity_otp);
+
+        auth = <span class="kw">new</span> AuthManager(<span class="kw">this</span>);
+        challenge = getIntent().getStringExtra(<span class="str">&quot;challengeId&quot;</span>);
+        <span class="kw">if</span> (challenge == <span class="kw">null</span>) {
+            finish();
+            <span class="kw">return</span>;
+        }
+
+        message = findViewById(R.id.txtMessage);
+        verify = findViewById(R.id.btnVerify);
+        resend = findViewById(R.id.btnResend);
+
+        otp = <span class="kw">new</span> OtpHelper(<span class="kw">new</span> OtpDigitEditText[]{
+                findViewById(R.id.otp1), findViewById(R.id.otp2),
+                findViewById(R.id.otp3), findViewById(R.id.otp4)
+        }, verify);
+
+        IntentFilter filter = <span class="kw">new</span> IntentFilter(SmsRetriever.SMS_RETRIEVED_ACTION);
+        ContextCompat.registerReceiver(<span class="kw">this</span>, smsReceiver, filter,
+                SmsRetriever.SEND_PERMISSION, <span class="kw">null</span>, ContextCompat.RECEIVER_EXPORTED);
+
+        verify.setOnClickListener(v -&gt; verifyCode());
+        resend.setOnClickListener(v -&gt; requestSend());
+
+        <span class="comment">// Do not automatically send twice on screen rotation.</span>
+        <span class="kw">if</span> (state == <span class="kw">null</span>) requestSend();
+        <span class="kw">else</span> SmsRetriever.getClient(<span class="kw">this</span>).startSmsRetriever();
+    }
+
+    <span class="kw">private</span> <span class="kw">void</span> requestSend() {
+        <span class="kw">if</span> (busy) <span class="kw">return</span>;
+
+        busy = <span class="kw">true</span>;
+        resend.setEnabled(<span class="kw">false</span>);
+
+        <span class="kw">if</span> (AuthManager.LOCAL &amp;&amp; ContextCompat.checkSelfPermission(
+                <span class="kw">this</span>, Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) {
+            permission.launch(Manifest.permission.SEND_SMS);
+        } <span class="kw">else</span> {
+            startSend();
+        }
+    }
+
+    <span class="kw">private</span> <span class="kw">void</span> startSend() {
+        <span class="comment">// Clear previous input and start listening before requesting SMS.</span>
+        otp.clear();
+        SmsRetriever.getClient(<span class="kw">this</span>).startSmsRetriever()
+                .addOnCompleteListener(task -&gt; {
+
+                    <span class="kw">if</span> (isDestroyed()) <span class="kw">return</span>;
+
+                    <span class="comment">// Even if Retriever fails, manual entry remains available.</span>
+                    auth.send(challenge, (result, error) -&gt; {
+                        <span class="kw">if</span> (isDestroyed()) <span class="kw">return</span>;
+                        busy = <span class="kw">false</span>;
+                        resend.setEnabled(<span class="kw">true</span>);
+
+                        message.setText(result == <span class="kw">null</span> ? error
+                                : <span class="str">&quot;SMS requested. Enter the code; resend after 30 seconds.&quot;</span>);
+                    });
+                });
+    }
+
+    <span class="kw">private</span> <span class="kw">void</span> verifyCode() {
+        <span class="kw">if</span> (busy) <span class="kw">return</span>;
+        String code = otp.getCode();
+        <span class="kw">if</span> (!ValidationHelper.otp(code)) <span class="kw">return</span>;
+
+        busy = <span class="kw">true</span>;
+        verify.setEnabled(<span class="kw">false</span>);
+        resend.setEnabled(<span class="kw">false</span>);
+
+        auth.verify(challenge, code, (result, error) -&gt; {
+
+            <span class="kw">if</span> (isDestroyed()) <span class="kw">return</span>;
+
+            busy = <span class="kw">false</span>;
+            resend.setEnabled(<span class="kw">true</span>);
+
+            <span class="kw">if</span> (result == <span class="kw">null</span>) {
+                message.setText(error);
+                otp.clear();
+                <span class="kw">return</span>;
+            }
+
+            <span class="kw">new</span> SharedPrefManager(<span class="kw">this</span>).save(result);
+            Intent intent = <span class="kw">new</span> Intent(<span class="kw">this</span>, MainActivity.<span class="kw">class</span>);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+            startActivity(intent);
+            finish();
+        });
+    }
+
+    @Override
+    <span class="kw">protected</span> <span class="kw">void</span> onDestroy() {
+        <span class="kw">if</span> (challenge != <span class="kw">null</span>) unregisterReceiver(smsReceiver);
+        <span class="kw">super</span>.onDestroy();
+    }
+}</code></pre><p>If a rotation happens during a request, the challenge may still exist but no callback updates the recreated screen. The user can retry after the server/demo resend cooldown. For production, retain in-flight state with a ViewModel and secure server challenge management.</p></section><section class="section" id="step-11"><h2>11. Splash and home/logout</h2><p>Splash selects Login or Home according to the session. Backend mode only keeps the short-lived example token in memory; restart requires sign-in. For logout the backend endpoint is called when a token exists and local session is cleared regardless of server response. Backend must expire/revoke tokens properly.</p><div class="file">SplashActivity.java</div><pre><code><span class="kw">package</span> com.example.myapp;
+
+<span class="kw">import</span> android.content.Intent;
+<span class="kw">import</span> android.os.Bundle;
+<span class="kw">import</span> androidx.appcompat.app.AppCompatActivity;
+
+<span class="kw">public</span> <span class="kw">class</span> SplashActivity <span class="kw">extends</span> AppCompatActivity {
+
+    @Override
+    <span class="kw">protected</span> <span class="kw">void</span> onCreate(Bundle state) {
+        <span class="kw">super</span>.onCreate(state);
+        setContentView(R.layout.activity_splash);
+        AuthResult session = <span class="kw">new</span> SharedPrefManager(<span class="kw">this</span>).get();
+        startActivity(<span class="kw">new</span> Intent(<span class="kw">this</span>,
+                session == <span class="kw">null</span> ? LoginActivity.<span class="kw">class</span> : MainActivity.<span class="kw">class</span>));
+        finish();
+    }
+}</code></pre><div class="file">MainActivity.java</div><pre><code><span class="kw">package</span> com.example.myapp;
+
+<span class="kw">import</span> android.content.Intent;
+<span class="kw">import</span> android.os.Bundle;
+<span class="kw">import</span> android.widget.TextView;
+<span class="kw">import</span> androidx.appcompat.app.AppCompatActivity;
+
+<span class="kw">public</span> <span class="kw">class</span> MainActivity <span class="kw">extends</span> AppCompatActivity {
+
+    @Override
+    <span class="kw">protected</span> <span class="kw">void</span> onCreate(Bundle state) {
+        <span class="kw">super</span>.onCreate(state);
+        setContentView(R.layout.activity_main);
+
+        SharedPrefManager pref = <span class="kw">new</span> SharedPrefManager(<span class="kw">this</span>);
+        AuthResult user = pref.get();
+
+        <span class="kw">if</span> (user == <span class="kw">null</span>) {
+            goLogin();
+            <span class="kw">return</span>;
+        }
+
+        TextView txt = findViewById(R.id.txtProfile);
+        txt.setText(<span class="str">&quot;Welcome &quot;</span> + user.name + <span class="str">&quot;\n&quot;</span> + user.email + <span class="str">&quot;\n&quot;</span> + user.mobile);
+
+        findViewById(R.id.btnLogout).setOnClickListener(v -&gt; {
+            <span class="kw">new</span> AuthManager(<span class="kw">this</span>).logout(user.token);
+            pref.clear();
+            goLogin();
+        });
+    }
+
+    <span class="kw">private</span> <span class="kw">void</span> goLogin() {
+        Intent intent = <span class="kw">new</span> Intent(<span class="kw">this</span>, LoginActivity.<span class="kw">class</span>);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+        startActivity(intent);
+        finish();
+    }
+}</code></pre></section><section class="section" id="step-12"><h2>12. Version A — backend contract and Retrofit</h2><p class="note">These are proposed, not existing public authentication endpoints. You need an HTTPS backend and SMS provider before this version runs. The app creates/registers a pending challenge, then /auth/resend-otp sends the first or subsequent code after SMS Retriever starts. Backend must check uniqueness, hash passwords securely, validate credentials, store one-time challenge IDs and expiration, enforce per-account/IP limits, consume successful OTPs and issue/revoke tokens. Never send the actual OTP or password hash in the API response. Use the fixed app hash registered to the server.</p><div class="file">Example requests / responses (contract)</div><pre><code>POST /auth/register
+{<span class="str">&quot;name&quot;</span>:<span class="str">&quot;Test User&quot;</span>,<span class="str">&quot;email&quot;</span>:<span class="str">&quot;test@example.com&quot;</span>,<span class="str">&quot;mobile&quot;</span>:<span class="str">&quot;+919000000000&quot;</span>,<span class="str">&quot;password&quot;</span>:<span class="str">&quot;ExamplePassword&quot;</span>}
+<span class="num">200</span> {<span class="str">&quot;challengeId&quot;</span>:<span class="str">&quot;opaque-server-id&quot;</span>,<span class="str">&quot;mobile&quot;</span>:<span class="str">&quot;+919000000000&quot;</span>}
+
+POST /auth/login
+{<span class="str">&quot;email&quot;</span>:<span class="str">&quot;test@example.com&quot;</span>,<span class="str">&quot;password&quot;</span>:<span class="str">&quot;ExamplePassword&quot;</span>}
+<span class="num">200</span> {<span class="str">&quot;challengeId&quot;</span>:<span class="str">&quot;opaque-server-id&quot;</span>,<span class="str">&quot;mobile&quot;</span>:<span class="str">&quot;+919000000000&quot;</span>}
+
+POST /auth/resend-otp
+{<span class="str">&quot;challengeId&quot;</span>:<span class="str">&quot;opaque-server-id&quot;</span>}
+<span class="num">200</span> {<span class="str">&quot;challengeId&quot;</span>:<span class="str">&quot;opaque-server-id&quot;</span>}
+
+POST /auth/verify-otp
+{<span class="str">&quot;challengeId&quot;</span>:<span class="str">&quot;opaque-server-id&quot;</span>,<span class="str">&quot;otp&quot;</span>:<span class="str">&quot;4821&quot;</span>}
+<span class="num">200</span> {<span class="str">&quot;token&quot;</span>:<span class="str">&quot;opaque-session-token&quot;</span>,<span class="str">&quot;name&quot;</span>:<span class="str">&quot;Test User&quot;</span>,<span class="str">&quot;email&quot;</span>:<span class="str">&quot;test@example.com&quot;</span>,<span class="str">&quot;mobile&quot;</span>:<span class="str">&quot;+919000000000&quot;</span>}
+
+POST /auth/logout
+Authorization: Bearer opaque-session-token
+<span class="num">200</span> {}</code></pre><div class="file">ApiInterface.java</div><pre><code><span class="kw">package</span> com.example.myapp;
+
+<span class="kw">import</span> com.google.gson.JsonObject;
+<span class="kw">import</span> retrofit2.Call;
+<span class="kw">import</span> retrofit2.http.Body;
+<span class="kw">import</span> retrofit2.http.Header;
+<span class="kw">import</span> retrofit2.http.POST;
+
+<span class="kw">public</span> <span class="kw">interface</span> ApiInterface {
+    @POST(<span class="str">&quot;auth/register&quot;</span>) Call&lt;AuthResult&gt; register(@Body JsonObject body);
+    @POST(<span class="str">&quot;auth/login&quot;</span>) Call&lt;AuthResult&gt; login(@Body JsonObject body);
+    @POST(<span class="str">&quot;auth/resend-otp&quot;</span>) Call&lt;AuthResult&gt; send(@Body JsonObject body);
+    @POST(<span class="str">&quot;auth/verify-otp&quot;</span>) Call&lt;AuthResult&gt; verify(@Body JsonObject body);
+    @POST(<span class="str">&quot;auth/logout&quot;</span>) Call&lt;AuthResult&gt; logout(@Header(<span class="str">&quot;Authorization&quot;</span>) String token);
+}</code></pre><div class="file">RetrofitClient.java</div><pre><code><span class="kw">package</span> com.example.myapp;
+
+<span class="kw">import</span> retrofit2.Retrofit;
+<span class="kw">import</span> retrofit2.converter.gson.GsonConverterFactory;
+
+<span class="kw">public</span> <span class="kw">class</span> RetrofitClient {
+    <span class="kw">private</span> <span class="kw">static</span> Retrofit retrofit;
+
+    <span class="kw">public</span> <span class="kw">static</span> Retrofit getClient() {
+        <span class="kw">if</span> (retrofit == <span class="kw">null</span>) {
+            retrofit = <span class="kw">new</span> Retrofit.Builder()
+                    <span class="comment">// Replace with your real HTTPS backend base URL.</span>
+                    .baseUrl(<span class="str">&quot;https://example.com/&quot;</span>)
+                    .addConverterFactory(GsonConverterFactory.create())
+                    .build();
+        }
+        <span class="kw">return</span> retrofit;
+    }
+}</code></pre><div class="file">AuthManager.java (Version A — use this OR Version B)</div><pre><code><span class="kw">package</span> com.example.myapp;
+
+<span class="kw">import</span> android.content.Context;
+<span class="kw">import</span> com.google.gson.JsonObject;
+<span class="kw">import</span> retrofit2.Call;
+<span class="kw">import</span> retrofit2.Callback;
+<span class="kw">import</span> retrofit2.Response;
+
+<span class="kw">public</span> <span class="kw">class</span> AuthManager {
+
+    <span class="kw">public</span> <span class="kw">static</span> <span class="kw">final</span> <span class="kw">boolean</span> LOCAL = <span class="kw">false</span>;
+
+    <span class="kw">public</span> <span class="kw">interface</span> Result {
+        <span class="kw">void</span> done(AuthResult data, String error);
+    }
+
+    <span class="kw">private</span> <span class="kw">final</span> ApiInterface api = RetrofitClient.getClient()
+            .create(ApiInterface.<span class="kw">class</span>);
+
+    <span class="kw">public</span> AuthManager(Context context) {}
+
+    <span class="kw">public</span> <span class="kw">void</span> register(String name, String email, String mobile,
+                         String password, Result cb) {
+        JsonObject body = <span class="kw">new</span> JsonObject();
+        body.addProperty(<span class="str">&quot;name&quot;</span>, name);
+        body.addProperty(<span class="str">&quot;email&quot;</span>, email);
+        body.addProperty(<span class="str">&quot;mobile&quot;</span>, mobile);
+        body.addProperty(<span class="str">&quot;password&quot;</span>, password);
+        request(api.register(body), cb, <span class="kw">true</span>, <span class="kw">false</span>);
+    }
+
+    <span class="kw">public</span> <span class="kw">void</span> login(String email, String password, Result cb) {
+        JsonObject body = <span class="kw">new</span> JsonObject();
+        body.addProperty(<span class="str">&quot;email&quot;</span>, email);
+        body.addProperty(<span class="str">&quot;password&quot;</span>, password);
+        request(api.login(body), cb, <span class="kw">true</span>, <span class="kw">false</span>);
+    }
+
+    <span class="kw">public</span> <span class="kw">void</span> send(String challenge, Result cb) {
+        JsonObject body = <span class="kw">new</span> JsonObject();
+        body.addProperty(<span class="str">&quot;challengeId&quot;</span>, challenge);
+        request(api.send(body), cb, <span class="kw">false</span>, <span class="kw">false</span>);
+    }
+
+    <span class="kw">public</span> <span class="kw">void</span> verify(String challenge, String otp, Result cb) {
+        JsonObject body = <span class="kw">new</span> JsonObject();
+        body.addProperty(<span class="str">&quot;challengeId&quot;</span>, challenge);
+        body.addProperty(<span class="str">&quot;otp&quot;</span>, otp);
+        request(api.verify(body), cb, <span class="kw">false</span>, <span class="kw">true</span>);
+    }
+
+    <span class="kw">private</span> <span class="kw">void</span> request(Call&lt;AuthResult&gt; call, Result cb,
+                         <span class="kw">boolean</span> needsChallenge, <span class="kw">boolean</span> needsToken) {
+        call.enqueue(<span class="kw">new</span> Callback&lt;AuthResult&gt;() {
+            @Override
+            <span class="kw">public</span> <span class="kw">void</span> onResponse(Call&lt;AuthResult&gt; c, Response&lt;AuthResult&gt; response) {
+                AuthResult result = response.body();
+
+                <span class="kw">if</span> (!response.isSuccessful() || result == <span class="kw">null</span>) {
+                    cb.done(<span class="kw">null</span>, <span class="str">&quot;Request failed: &quot;</span> + response.code());
+                } <span class="kw">else</span> <span class="kw">if</span> (needsChallenge &amp;&amp; (result.challengeId == <span class="kw">null</span>
+                        || result.challengeId.isEmpty())) {
+                    cb.done(<span class="kw">null</span>, <span class="str">&quot;Missing challenge&quot;</span>);
+                } <span class="kw">else</span> <span class="kw">if</span> (needsToken &amp;&amp; (result.token == <span class="kw">null</span>
+                        || result.token.isEmpty())) {
+                    cb.done(<span class="kw">null</span>, <span class="str">&quot;Missing verified session&quot;</span>);
+                } <span class="kw">else</span> {
+                    cb.done(result, <span class="kw">null</span>);
+                }
+            }
+
+            @Override
+            <span class="kw">public</span> <span class="kw">void</span> onFailure(Call&lt;AuthResult&gt; c, Throwable t) {
+                cb.done(<span class="kw">null</span>, <span class="str">&quot;Network request failed&quot;</span>);
+            }
+        });
+    }
+
+    <span class="kw">public</span> <span class="kw">void</span> logout(String token) {
+        <span class="kw">if</span> (token == <span class="kw">null</span> || token.isEmpty()) <span class="kw">return</span>;
+        api.logout(<span class="str">&quot;Bearer &quot;</span> + token).enqueue(<span class="kw">new</span> Callback&lt;AuthResult&gt;() {
+            <span class="kw">public</span> <span class="kw">void</span> onResponse(Call&lt;AuthResult&gt; c, Response&lt;AuthResult&gt; r) {}
+            <span class="kw">public</span> <span class="kw">void</span> onFailure(Call&lt;AuthResult&gt; c, Throwable t) {}
+        });
+    }
+}</code></pre></section><section class="section" id="step-13"><h2>13. Version B — local password storage and SIM SMS demo</h2><p class="note">Replace AuthManager with Version B. Add SEND_SMS permission only in this demo. Test with your own permitted number and SIM. Sending SMS may charge the user; the registration/login buttons disclose SMS sending. No SMS gateway, server or Firebase. Use a real Android device with SIM, SMS capability and Play services. Local credential values and OTP can be manipulated on a compromised device; this example is not secure production authentication.</p><p>Local accounts use a distinct preference file with salted PBKDF2 password hash, not a raw password. The pending OTP is kept only in memory, generated with SecureRandom, expires after two minutes, permits five total attempts and at most three sends per challenge with 30-second cooldown. A successful code is consumed. Local login cannot work on another device; force-stopping during OTP requires restarting verification. No SMS is sent by this website; the Java code sends when run and permission is granted.</p><div class="file">SmsHelper.java (Version B only)</div><pre><code><span class="kw">package</span> com.example.myapp;
+
+<span class="kw">import</span> android.content.Context;
+<span class="kw">import</span> android.telephony.SmsManager;
+
+<span class="kw">public</span> <span class="kw">class</span> SmsHelper {
+
+    <span class="kw">public</span> <span class="kw">static</span> <span class="kw">void</span> send(Context context, String number, String code)
+            throws Exception {
+
+        String message = <span class="str">&quot;&lt;#&gt; DevCode code: &quot;</span> + code + <span class="str">&quot;\n&quot;</span> + AppHash.get(context);
+
+        <span class="comment">// Uses the device&#x27;s SIM/default SMS subscription.</span>
+        <span class="comment">// Submission is not proof of successful delivery.</span>
+        SmsManager.getDefault().sendTextMessage(
+                number, <span class="kw">null</span>, message, <span class="kw">null</span>, <span class="kw">null</span>
+        );
+    }
+}</code></pre><div class="file">AuthManager.java (Version B — use instead of Version A)</div><pre><code><span class="kw">package</span> com.example.myapp;
+
+<span class="kw">import</span> android.content.Context;
+<span class="kw">import</span> android.content.SharedPreferences;
+<span class="kw">import</span> android.os.SystemClock;
+<span class="kw">import</span> android.util.Base64;
+<span class="kw">import</span> com.google.gson.Gson;
+<span class="kw">import</span> java.security.MessageDigest;
+<span class="kw">import</span> java.security.SecureRandom;
+<span class="kw">import</span> java.util.Locale;
+<span class="kw">import</span> java.util.UUID;
+<span class="kw">import</span> javax.crypto.SecretKeyFactory;
+<span class="kw">import</span> javax.crypto.spec.PBEKeySpec;
+
+<span class="kw">public</span> <span class="kw">class</span> AuthManager {
+
+    <span class="kw">public</span> <span class="kw">static</span> <span class="kw">final</span> <span class="kw">boolean</span> LOCAL = <span class="kw">true</span>;
+
+    <span class="kw">public</span> <span class="kw">interface</span> Result {
+        <span class="kw">void</span> done(AuthResult data, String error);
+    }
+
+    <span class="kw">private</span> <span class="kw">final</span> Context context;
+    <span class="kw">private</span> <span class="kw">final</span> SharedPreferences accounts;
+    <span class="kw">private</span> <span class="kw">final</span> Gson gson = <span class="kw">new</span> Gson();
+    <span class="kw">private</span> <span class="kw">static</span> <span class="kw">final</span> SecureRandom random = <span class="kw">new</span> SecureRandom();
+
+    <span class="comment">// Local-only pending challenge shared by screens in this process.</span>
+    <span class="kw">private</span> <span class="kw">static</span> Pending pending;
+
+    <span class="kw">static</span> <span class="kw">class</span> User {
+        String name, email, mobile, salt, hash;
+    }
+
+    <span class="kw">static</span> <span class="kw">class</span> Pending {
+        User user;
+        String id, code;
+        <span class="kw">boolean</span> registration;
+        <span class="kw">long</span> expires, lastSent;
+        <span class="kw">int</span> attempts, sends;
+    }
+
+    <span class="kw">public</span> AuthManager(Context context) {
+        <span class="kw">this</span>.context = context.getApplicationContext();
+        accounts = <span class="kw">this</span>.context.getSharedPreferences(<span class="str">&quot;demo_accounts&quot;</span>, Context.MODE_PRIVATE);
+    }
+
+    <span class="kw">private</span> String emailKey(String email) {
+        <span class="kw">return</span> email.trim().toLowerCase(Locale.ROOT);
+    }
+
+    <span class="kw">private</span> User read(String email) {
+        String json = accounts.getString(<span class="str">&quot;email:&quot;</span> + emailKey(email), <span class="kw">null</span>);
+        <span class="kw">return</span> json == <span class="kw">null</span> ? <span class="kw">null</span> : gson.fromJson(json, User.<span class="kw">class</span>);
+    }
+
+    <span class="kw">private</span> byte[] derive(String password, byte[] salt) throws Exception {
+        PBEKeySpec spec = <span class="kw">new</span> PBEKeySpec(password.toCharArray(), salt, <span class="num">600000</span>, <span class="num">256</span>);
+        <span class="kw">try</span> {
+            <span class="kw">return</span> SecretKeyFactory.getInstance(<span class="str">&quot;PBKDF2WithHmacSHA256&quot;</span>)
+                    .generateSecret(spec).getEncoded();
+        } finally {
+            spec.clearPassword();
+        }
+    }
+
+    <span class="kw">private</span> <span class="kw">void</span> begin(User user, <span class="kw">boolean</span> registration, Result cb) {
+        pending = <span class="kw">new</span> Pending();
+        pending.user = user;
+        pending.registration = registration;
+        pending.id = UUID.randomUUID().toString();
+
+        AuthResult result = <span class="kw">new</span> AuthResult();
+        result.challengeId = pending.id;
+        result.mobile = user.mobile;
+        cb.done(result, <span class="kw">null</span>);
+    }
+
+    <span class="kw">public</span> <span class="kw">void</span> register(String name, String email, String mobile,
+                         String password, Result cb) {
+        <span class="kw">if</span> (read(email) != <span class="kw">null</span> || accounts.contains(<span class="str">&quot;mobile:&quot;</span> + mobile)) {
+            cb.done(<span class="kw">null</span>, <span class="str">&quot;Email or mobile already registered&quot;</span>);
+            <span class="kw">return</span>;
+        }
+        <span class="kw">try</span> {
+            User user = <span class="kw">new</span> User();
+            user.name = name;
+            user.email = emailKey(email);
+            user.mobile = mobile;
+
+            byte[] salt = <span class="kw">new</span> byte[<span class="num">16</span>];
+            random.nextBytes(salt);
+            user.salt = Base64.encodeToString(salt, Base64.NO_WRAP);
+            user.hash = Base64.encodeToString(derive(password, salt), Base64.NO_WRAP);
+
+            <span class="comment">// Do not save the account yet.</span>
+            begin(user, <span class="kw">true</span>, cb);
+
+        } <span class="kw">catch</span> (Exception e) {
+            cb.done(<span class="kw">null</span>, <span class="str">&quot;Unable to prepare account&quot;</span>);
+        }
+    }
+
+    <span class="kw">public</span> <span class="kw">void</span> login(String email, String password, Result cb) {
+        User user = read(email);
+        <span class="kw">try</span> {
+            <span class="kw">if</span> (user == <span class="kw">null</span> || !MessageDigest.isEqual(
+                    Base64.decode(user.hash, Base64.NO_WRAP),
+                    derive(password, Base64.decode(user.salt, Base64.NO_WRAP)))) {
+                cb.done(<span class="kw">null</span>, <span class="str">&quot;Incorrect email or password&quot;</span>);
+                <span class="kw">return</span>;
+            }
+
+            <span class="comment">// Verified password; still require a fresh SMS OTP.</span>
+            begin(user, <span class="kw">false</span>, cb);
+
+        } <span class="kw">catch</span> (Exception e) {
+            cb.done(<span class="kw">null</span>, <span class="str">&quot;Unable to sign in&quot;</span>);
+        }
+    }
+
+    <span class="kw">public</span> <span class="kw">void</span> send(String challenge, Result cb) {
+        Pending p = pending;
+        <span class="kw">if</span> (p == <span class="kw">null</span> || !p.id.equals(challenge)) {
+            cb.done(<span class="kw">null</span>, <span class="str">&quot;Challenge expired. Start again.&quot;</span>);
+            <span class="kw">return</span>;
+        }
+
+        <span class="kw">long</span> now = SystemClock.elapsedRealtime();
+        <span class="kw">if</span> (p.attempts &gt;= <span class="num">5</span> || p.sends &gt;= <span class="num">3</span>) {
+            cb.done(<span class="kw">null</span>, <span class="str">&quot;Attempt limit reached. Start again.&quot;</span>);
+            <span class="kw">return</span>;
+        }
+        <span class="kw">if</span> (p.sends &gt; <span class="num">0</span> &amp;&amp; now - p.lastSent &lt; <span class="num">30000</span>) {
+            cb.done(<span class="kw">null</span>, <span class="str">&quot;Wait 30 seconds before resending&quot;</span>);
+            <span class="kw">return</span>;
+        }
+
+        <span class="comment">// Generate a new four-digit code (can include leading zeroes).</span>
+        String code;
+        do {
+            code = String.format(Locale.ROOT, <span class="str">&quot;%04d&quot;</span>, random.nextInt(<span class="num">10000</span>));
+        } while (code.equals(p.code));
+
+        <span class="kw">try</span> {
+            SmsHelper.send(context, p.user.mobile, code);
+            p.code = code;
+            p.expires = now + <span class="num">120000</span>;
+            p.lastSent = now;
+            p.sends++;
+            cb.done(<span class="kw">new</span> AuthResult(), <span class="kw">null</span>);
+        } <span class="kw">catch</span> (Exception e) {
+            cb.done(<span class="kw">null</span>, <span class="str">&quot;SMS could not be submitted. Check SIM and permission.&quot;</span>);
+        }
+    }
+
+    <span class="kw">public</span> <span class="kw">void</span> verify(String challenge, String code, Result cb) {
+        Pending p = pending;
+        <span class="kw">if</span> (p == <span class="kw">null</span> || !p.id.equals(challenge) || p.code == <span class="kw">null</span>) {
+            cb.done(<span class="kw">null</span>, <span class="str">&quot;No active OTP&quot;</span>);
+            <span class="kw">return</span>;
+        }
+        <span class="kw">if</span> (p.attempts &gt;= <span class="num">5</span> || SystemClock.elapsedRealtime() &gt;= p.expires) {
+            cb.done(<span class="kw">null</span>, <span class="str">&quot;OTP expired or attempt limit reached&quot;</span>);
+            <span class="kw">return</span>;
+        }
+
+        p.attempts++;
+        <span class="kw">if</span> (!p.code.equals(code)) {
+            cb.done(<span class="kw">null</span>, <span class="str">&quot;Incorrect OTP&quot;</span>);
+            <span class="kw">return</span>;
+        }
+
+        <span class="comment">// Commit registration only after successful verification.</span>
+        <span class="kw">if</span> (p.registration) {
+            <span class="kw">if</span> (read(p.user.email) != <span class="kw">null</span> || accounts.contains(<span class="str">&quot;mobile:&quot;</span> + p.user.mobile)) {
+                pending = <span class="kw">null</span>;
+                cb.done(<span class="kw">null</span>, <span class="str">&quot;Account already exists&quot;</span>);
+                <span class="kw">return</span>;
+            }
+            accounts.edit()
+                    .putString(<span class="str">&quot;email:&quot;</span> + p.user.email, gson.toJson(p.user))
+                    .putString(<span class="str">&quot;mobile:&quot;</span> + p.user.mobile, p.user.email)
+                    .apply();
+        }
+
+        AuthResult result = <span class="kw">new</span> AuthResult();
+        result.name = p.user.name;
+        result.email = p.user.email;
+        result.mobile = p.user.mobile;
+
+        pending = <span class="kw">null</span>; <span class="comment">// Consume OTP/challenge; never reuse.</span>
+        cb.done(result, <span class="kw">null</span>);
+    }
+
+    <span class="kw">public</span> <span class="kw">void</span> logout(String token) {
+        pending = <span class="kw">null</span>;
+    }
+}</code></pre><p>PBKDF2 and preference operations in this small example run synchronously for readability; production code needs background work, tamper-resistant server validation, non-resettable rate limits, robust SMS sent/delivery status, and secure session handling. Never publish this SIM-SMS demonstration as a normal login app. No automatic SMS is sent until an explicit register/login or send/resend action initiates it.</p></section><section class="section" id="step-14"><h2>14. Test checklist and important limitations</h2><ol><li>Register a new test account with a number you control. Validate empty, malformed, and duplicate fields.</li><li>In the local variant grant SEND_SMS only on a permitted device. Backend variant uses no SMS permission; provide a configured HTTPS server and gateway.</li><li>Check SMS received on the same Google Play services device fills the four inputs, but does not verify until tapped. Check manual code if on a different device or no Retriever.</li><li>Type one digit at a time, paste four digits, delete on an empty field. Verify focus movement and button state.</li><li>Reject wrong, expired and reused codes. Try resend before 30 seconds and after cooldown. Verify previous code is invalid after resend.</li><li>Complete registration, view profile, log out, login with email/password then verify a newly issued OTP. Wrong credentials must not send SMS.</li><li>Register a second local account with different mobile and email. Verify independent account lookup.</li><li>Restart after verified local login; Splash goes Home. Restart backend mode; Login is required because its token is memory-only.</li></ol><p>Neither project has been built or run on Android or used to deliver real SMS in this workspace. Android and SMS provider behavior may vary. Backend is a client contract, not a deployed service. For Android platform guidance see <a href="https://developers.google.com/identity/sms-retriever/overview/">SMS Retriever overview</a>, <a href="https://developer.android.com/reference/android/telephony/SmsManager">SmsManager</a>, and <a href="https://support.google.com/googleplay/android-developer/answer/9047303">Google Play SMS permissions</a>.</p></section><a class="back" href="../index.html">← All projects</a></main></body></html>
